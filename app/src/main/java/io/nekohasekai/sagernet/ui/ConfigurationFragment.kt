@@ -1584,7 +1584,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 editButton.setOnClickListener {
                     it.context.startActivity(
                         proxyEntity.settingIntent(
-                            it.context, proxyGroup.type == GroupType.SUBSCRIPTION
+                            it.context, false
                         )
                     )
                 }
