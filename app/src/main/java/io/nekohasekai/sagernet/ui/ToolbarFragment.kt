@@ -17,7 +17,8 @@ open class ToolbarFragment : Fragment {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        toolbar = view.findViewById(R.id.toolbar)
+        val tb = view.findViewById<Toolbar>(R.id.toolbar) ?: return
+        toolbar = tb
         if (showBackButton) {
             toolbar.setNavigationIcon(R.drawable.baseline_arrow_back_24)
             toolbar.setNavigationOnClickListener {

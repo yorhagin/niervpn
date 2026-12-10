@@ -7,7 +7,10 @@ import android.text.format.Formatter
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.nekohasekai.sagernet.R
@@ -68,7 +71,15 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         super.onViewCreated(view, savedInstanceState)
         _binding = LayoutHomeBinding.bind(view)
 
-        toolbar.title = ""
+        val baseTopMargin = (14 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.mapStatusCard) { v, insets ->
+            val topInset = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            v.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                topMargin = baseTopMargin + topInset
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.mapStatusCard)
 
         binding.locationsList.layoutManager = LinearLayoutManager(requireContext())
         binding.locationsList.adapter = locationAdapter
@@ -208,15 +219,11 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
     private fun updateStatusPill(state: BaseService.State) {
         val b = _binding ?: return
         val ctx = context ?: return
-        val loc = lastLocation
-        val place = if (loc != null && loc.connected == state.connected) loc.displayPlace() else ""
-
         val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
 
         when (state) {
             BaseService.State.Connected -> {
-                val base = getString(R.string.home_protected)
-                b.mapStatusText.text = if (place.isNotBlank()) "$base • $place" else base
+                b.mapStatusText.setText(R.string.home_protected)
                 b.mapStatusText.setTextColor(primaryColor)
                 b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             }
@@ -235,8 +242,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             }
 
             else -> {
-                val base = getString(R.string.home_unprotected)
-                b.mapStatusText.text = if (place.isNotBlank()) "$base • $place" else base
+                b.mapStatusText.setText(R.string.home_unprotected)
                 val textColor = ctx.getColorAttr(android.R.attr.textColorPrimary)
                 b.mapStatusText.setTextColor(textColor)
                 b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
@@ -286,6 +292,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                 b.speedRow.isVisible = false
                 b.btnTestPing.isVisible = false
                 b.homeTxSpeed.text = "▲ 0 B/s"
+                b.homeDataUsed.text = "0 B"
                 b.homeRxSpeed.text = "▼ 0 B/s"
                 if (lastFetchedConnectedState != false) {
                     fetchIpLocation(force = true, delayMs = 500L)
@@ -415,6 +422,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         b.homeTxSpeed.text = "▲ ${
             ctx.getString(R.string.speed, Formatter.formatFileSize(ctx, stats.txRateProxy))
         }"
+        b.homeDataUsed.text = Formatter.formatFileSize(ctx, stats.txTotal + stats.rxTotal)
         b.homeRxSpeed.text = "▼ ${
             ctx.getString(R.string.speed, Formatter.formatFileSize(ctx, stats.rxRateProxy))
         }"
