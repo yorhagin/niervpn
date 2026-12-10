@@ -1,10 +1,8 @@
 package io.nekohasekai.sagernet.ui
 
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.LayoutInflater
@@ -16,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.aidl.SpeedDisplayData
+import io.nekohasekai.sagernet.aidl.TrafficData
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProfileManager
@@ -27,16 +26,42 @@ import io.nekohasekai.sagernet.ktx.getColorAttr
 import io.nekohasekai.sagernet.ktx.onMainDispatcher
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
+import io.nekohasekai.sagernet.ktx.runOnIoDispatcher
 import io.nekohasekai.sagernet.ktx.snackbar
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import libcore.Libcore
+import moe.matsuri.nb4a.utils.Util
+import org.json.JSONObject
 
 class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Listener {
+
+    data class IpLocation(
+        val ip: String,
+        val city: String,
+        val country: String,
+        val countryCode: String,
+        val lat: Double,
+        val lon: Double,
+        val connected: Boolean
+    ) {
+        fun displayPlace(): String {
+            return listOf(city, country).filter { it.isNotBlank() }.joinToString(", ")
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var lastLocation: IpLocation? = null
+    }
 
     private var _binding: LayoutHomeBinding? = null
     private val binding get() = _binding!!
 
     private val locationAdapter = LocationAdapter()
     private var profiles: List<ProxyEntity> = emptyList()
-    private var pulseAnimator: ObjectAnimator? = null
+    private var geoJob: Job? = null
+    private var lastFetchedConnectedState: Boolean? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -71,9 +96,21 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             runLivePingTest()
         }
 
+        binding.mapStatusCard.setOnClickListener {
+            fetchIpLocation(force = true, delayMs = 0L)
+        }
+
+        // Restore cached location on the map immediately while fresh lookup runs
+        lastLocation?.let { loc ->
+            binding.worldMap.updateLocation(
+                loc.lat, loc.lon, loc.countryCode, loc.displayPlace(), DataStore.serviceState.connected
+            )
+        }
+
         ProfileManager.addListener(this)
         refreshProfiles()
         updateState(DataStore.serviceState)
+        fetchIpLocation(force = false, delayMs = 200L)
     }
 
     override fun onResume() {
@@ -84,7 +121,8 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
 
     override fun onDestroyView() {
         ProfileManager.removeListener(this)
-        stopPulse()
+        geoJob?.cancel()
+        geoJob = null
         _binding = null
         super.onDestroyView()
     }
@@ -111,17 +149,58 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
     private fun updateSelectedCard() {
         val b = _binding ?: return
         val selected = profiles.find { it.id == DataStore.selectedProxy } ?: profiles.firstOrNull()
+        val loc = lastLocation
         if (selected != null) {
             b.selectedProfileName.text = selected.displayName()
-            val addr = if (DataStore.alwaysShowAddress) {
-                "${selected.displayType()} • ${selected.displayAddress()}"
-            } else {
-                selected.displayType()
+            val parts = mutableListOf(selected.displayType())
+            if (DataStore.alwaysShowAddress) {
+                parts.add(selected.displayAddress())
+            } else if (loc != null && loc.ip.isNotBlank() && loc.connected == DataStore.serviceState.connected) {
+                parts.add(loc.ip)
             }
-            b.selectedProfileDetail.text = addr
+            b.selectedProfileDetail.text = parts.joinToString(" • ")
         } else {
             b.selectedProfileName.setText(R.string.home_select_server)
             b.selectedProfileDetail.setText(R.string.home_no_profiles)
+        }
+    }
+
+    private fun updateStatusPill(state: BaseService.State) {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val loc = lastLocation
+        val place = if (loc != null && loc.connected == state.connected) loc.displayPlace() else ""
+
+        when (state) {
+            BaseService.State.Connected -> {
+                val base = getString(R.string.home_protected)
+                b.mapStatusText.text = if (place.isNotBlank()) "$base • $place" else base
+                val protectedColor = Color.parseColor("#2EBD85")
+                b.mapStatusText.setTextColor(protectedColor)
+                b.mapStatusIcon.imageTintList = ColorStateList.valueOf(protectedColor)
+            }
+
+            BaseService.State.Connecting -> {
+                b.mapStatusText.setText(R.string.connecting)
+                val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
+                b.mapStatusText.setTextColor(primaryColor)
+                b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
+            }
+
+            BaseService.State.Stopping -> {
+                b.mapStatusText.setText(R.string.stopping)
+                val textColor = ctx.getColorAttr(android.R.attr.textColorPrimary)
+                b.mapStatusText.setTextColor(textColor)
+                b.mapStatusIcon.imageTintList = ColorStateList.valueOf(textColor)
+            }
+
+            else -> {
+                val base = getString(R.string.home_unprotected)
+                b.mapStatusText.text = if (place.isNotBlank()) "$base • $place" else base
+                val textColor = ctx.getColorAttr(android.R.attr.textColorPrimary)
+                b.mapStatusText.setTextColor(textColor)
+                b.mapStatusIcon.imageTintList = ColorStateList.valueOf(ctx.getColorAttr(R.attr.colorPrimary))
+            }
         }
     }
 
@@ -130,47 +209,37 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         val ctx = context ?: return
         val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
 
+        b.worldMap.setProtectedState(state == BaseService.State.Connected)
+        updateStatusPill(state)
+
         when (state) {
             BaseService.State.Connected -> {
-                b.mapStatusText.setText(R.string.home_protected)
-                b.mapStatusText.setTextColor(primaryColor)
-                b.worldMap.alpha = 0.36f
-                b.mapBackdrop.alpha = 0.14f
                 b.btnConnect.setText(R.string.home_disconnect)
                 b.btnConnect.isEnabled = true
                 b.btnConnect.backgroundTintList = ColorStateList.valueOf(primaryColor)
                 b.speedRow.isVisible = true
                 b.btnTestPing.isVisible = true
                 b.btnTestPing.setText(R.string.home_test_ping)
-                startPulse()
+                if (lastFetchedConnectedState != true) {
+                    fetchIpLocation(force = true, delayMs = 700L)
+                }
             }
 
             BaseService.State.Connecting -> {
-                b.mapStatusText.setText(R.string.connecting)
-                b.mapStatusText.setTextColor(primaryColor)
-                b.worldMap.alpha = 0.28f
-                b.mapBackdrop.alpha = 0.10f
                 b.btnConnect.setText(R.string.connecting)
                 b.btnConnect.isEnabled = true
                 b.speedRow.isVisible = false
                 b.btnTestPing.isVisible = false
-                startPulse()
             }
 
             BaseService.State.Stopping -> {
-                b.mapStatusText.setText(R.string.stopping)
                 b.btnConnect.setText(R.string.stopping)
                 b.btnConnect.isEnabled = false
                 b.speedRow.isVisible = false
                 b.btnTestPing.isVisible = false
-                stopPulse()
             }
 
             else -> {
-                b.mapStatusText.setText(R.string.home_unprotected)
-                b.mapStatusText.setTextColor(ctx.getColorAttr(android.R.attr.textColorPrimary))
-                b.worldMap.alpha = 0.22f
-                b.mapBackdrop.alpha = 0.08f
                 b.btnConnect.setText(R.string.connect)
                 b.btnConnect.isEnabled = true
                 b.btnConnect.backgroundTintList = ColorStateList.valueOf(primaryColor)
@@ -178,9 +247,125 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                 b.btnTestPing.isVisible = false
                 b.homeTxSpeed.text = "▲ 0 B/s"
                 b.homeRxSpeed.text = "▼ 0 B/s"
-                stopPulse()
+                if (lastFetchedConnectedState != false) {
+                    fetchIpLocation(force = true, delayMs = 500L)
+                }
             }
         }
+        updateSelectedCard()
+    }
+
+    private fun fetchIpLocation(force: Boolean, delayMs: Long) {
+        val currentlyConnected = DataStore.serviceState.connected
+        if (!force && lastLocation != null && lastLocation?.connected == currentlyConnected) {
+            lastFetchedConnectedState = currentlyConnected
+            return
+        }
+        geoJob?.cancel()
+        geoJob = runOnIoDispatcher {
+            if (delayMs > 0L) delay(delayMs)
+            val useProxy = DataStore.serviceState.connected
+            val loc = queryIpLocation(useProxy) ?: return@runOnIoDispatcher
+            lastLocation = loc
+            lastFetchedConnectedState = useProxy
+            onMainDispatcher {
+                val b = _binding ?: return@onMainDispatcher
+                b.worldMap.updateLocation(
+                    loc.lat, loc.lon, loc.countryCode, loc.displayPlace(), useProxy
+                )
+                updateStatusPill(DataStore.serviceState)
+                updateSelectedCard()
+            }
+        }
+    }
+
+    private fun queryIpLocation(useProxy: Boolean): IpLocation? {
+        val client = try {
+            Libcore.newHttpClient().apply {
+                modernTLS()
+                if (useProxy) {
+                    trySocks5(DataStore.mixedPort)
+                }
+            }
+        } catch (_: Exception) {
+            return null
+        }
+
+        try {
+            // Endpoint 1: ipwho.is (HTTPS, no key)
+            runCatching {
+                val resp = client.newRequest().apply {
+                    setURL("https://ipwho.is/")
+                    setUserAgent("NierVpn")
+                }.execute()
+                val obj = JSONObject(Util.getStringBox(resp.contentString))
+                if (obj.optBoolean("success", false)) {
+                    val lat = obj.optDouble("latitude", Double.NaN)
+                    val lon = obj.optDouble("longitude", Double.NaN)
+                    if (!lat.isNaN() && !lon.isNaN()) {
+                        return IpLocation(
+                            ip = obj.optString("ip", ""),
+                            city = obj.optString("city", ""),
+                            country = obj.optString("country", ""),
+                            countryCode = obj.optString("country_code", ""),
+                            lat = lat,
+                            lon = lon,
+                            connected = useProxy
+                        )
+                    }
+                }
+            }
+
+            // Endpoint 2: ipapi.co (HTTPS, no key)
+            runCatching {
+                val resp = client.newRequest().apply {
+                    setURL("https://ipapi.co/json/")
+                    setUserAgent("NierVpn")
+                }.execute()
+                val obj = JSONObject(Util.getStringBox(resp.contentString))
+                val lat = obj.optDouble("latitude", Double.NaN)
+                val lon = obj.optDouble("longitude", Double.NaN)
+                if (!lat.isNaN() && !lon.isNaN()) {
+                    return IpLocation(
+                        ip = obj.optString("ip", ""),
+                        city = obj.optString("city", ""),
+                        country = obj.optString("country_name", ""),
+                        countryCode = obj.optString("country_code", ""),
+                        lat = lat,
+                        lon = lon,
+                        connected = useProxy
+                    )
+                }
+            }
+
+            // Endpoint 3: ip-api.com (fallback)
+            runCatching {
+                val resp = client.newRequest().apply {
+                    setURL("http://ip-api.com/json/?fields=status,country,countryCode,city,lat,lon,query")
+                    setUserAgent("NierVpn")
+                }.execute()
+                val obj = JSONObject(Util.getStringBox(resp.contentString))
+                if (obj.optString("status") == "success") {
+                    val lat = obj.optDouble("lat", Double.NaN)
+                    val lon = obj.optDouble("lon", Double.NaN)
+                    if (!lat.isNaN() && !lon.isNaN()) {
+                        return IpLocation(
+                            ip = obj.optString("query", ""),
+                            city = obj.optString("city", ""),
+                            country = obj.optString("country", ""),
+                            countryCode = obj.optString("countryCode", ""),
+                            lat = lat,
+                            lon = lon,
+                            connected = useProxy
+                        )
+                    }
+                }
+            }
+        } finally {
+            runCatching { client.close() }
+        }
+
+        return null
     }
 
     @SuppressLint("SetTextI18n")
@@ -220,34 +405,8 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         }
     }
 
-    private fun startPulse() {
-        val b = _binding ?: return
-        if (pulseAnimator?.isRunning == true) return
-        b.mapPulseRing.isVisible = true
-        pulseAnimator = ObjectAnimator.ofPropertyValuesHolder(
-            b.mapPulseRing,
-            PropertyValuesHolder.ofFloat(View.SCALE_X, 0.8f, 1.9f),
-            PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.8f, 1.9f),
-            PropertyValuesHolder.ofFloat(View.ALPHA, 0.45f, 0.0f)
-        ).apply {
-            duration = 1600L
-            repeatCount = ValueAnimator.INFINITE
-            start()
-        }
-    }
-
-    private fun stopPulse() {
-        pulseAnimator?.cancel()
-        pulseAnimator = null
-        _binding?.mapPulseRing?.apply {
-            scaleX = 1f
-            scaleY = 1f
-            alpha = 0.18f
-        }
-    }
-
     override suspend fun onAdd(profile: ProxyEntity) = refreshProfiles()
-    override suspend fun onUpdated(data: io.nekohasekai.sagernet.aidl.TrafficData) {}
+    override suspend fun onUpdated(data: TrafficData) {}
     override suspend fun onUpdated(profile: ProxyEntity, noTraffic: Boolean) = refreshProfiles()
     override suspend fun onRemoved(groupId: Long, profileId: Long) = refreshProfiles()
 
@@ -293,6 +452,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                         }
                         if (DataStore.serviceState.canStop) {
                             SagerNet.reloadService()
+                            lastFetchedConnectedState = null
                         }
                     }
                 }
