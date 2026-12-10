@@ -194,7 +194,7 @@ class WorldMapView @JvmOverloads constructor(
 
     private val labelTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 11.5f * sp
-        color = textPrimaryColor
+        color = primaryColor
         textAlign = Paint.Align.CENTER
     }
 
@@ -398,17 +398,16 @@ class WorldMapView @JvmOverloads constructor(
             }
         }
 
-        // Animated radar pulse at current IP GPS location
-        val pulseColor = if (isProtected) Color.parseColor("#2EBD85") else primaryColor
+        // Animated radar pulse at current IP GPS location (follows app primary color)
         val maxRadius = 28f * dp
         val r = 6f * dp + pulseFraction * maxRadius
         val alpha = ((1f - pulseFraction) * 125f).toInt().coerceIn(0, 255)
-        pulsePaint.color = ColorUtils.setAlphaComponent(pulseColor, alpha)
+        pulsePaint.color = ColorUtils.setAlphaComponent(primaryColor, alpha)
         canvas.drawCircle(pinSx, pinSy, r, pulsePaint)
 
         // Pin halo + core dot
         canvas.drawCircle(pinSx, pinSy, 7.5f * dp, pinHaloPaint)
-        pinCorePaint.color = pulseColor
+        pinCorePaint.color = primaryColor
         canvas.drawCircle(pinSx, pinSy, 5f * dp, pinCorePaint)
 
         // Floating city/country label under the pin

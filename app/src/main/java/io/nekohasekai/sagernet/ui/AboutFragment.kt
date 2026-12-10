@@ -29,6 +29,8 @@ import moe.matsuri.nb4a.plugin.Plugins
 
 class AboutFragment : ToolbarFragment(R.layout.layout_about) {
 
+    override val showBackButton: Boolean = true
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 

@@ -9,14 +9,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.RemoteException
 import android.view.KeyEvent
-import android.view.MenuItem
 import androidx.activity.addCallback
 import androidx.annotation.IdRes
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceDataStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.navigation.NavigationView
 import com.google.android.material.snackbar.Snackbar
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.Key
@@ -43,41 +41,45 @@ import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 
 class MainActivity : ThemedActivity(),
     SagerConnection.Callback,
-    OnPreferenceDataStoreChangeListener,
-    NavigationView.OnNavigationItemSelectedListener {
+    OnPreferenceDataStoreChangeListener {
 
     lateinit var binding: LayoutMainBinding
-    lateinit var navigation: NavigationView
     private var syncingBottomNav = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         binding = LayoutMainBinding.inflate(layoutInflater)
-        if (themeResId !in intArrayOf(
-                R.style.Theme_SagerNet_Black
-            )
-        ) {
-            navigation = binding.navView
-            binding.drawerLayout.removeView(binding.navViewBlack)
-        } else {
-            navigation = binding.navViewBlack
-            binding.drawerLayout.removeView(binding.navView)
-        }
-        navigation.setNavigationItemSelectedListener(this)
         binding.bottomNav.setOnItemSelectedListener { item ->
             if (syncingBottomNav) return@setOnItemSelectedListener true
             displayFragmentWithId(item.itemId)
+        }
+        binding.bottomNav.setOnItemReselectedListener { item ->
+            if (item.itemId == R.id.nav_settings) {
+                val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+                if (current !is SettingsHubFragment) {
+                    displayFragmentWithId(R.id.nav_settings)
+                }
+            }
         }
 
         if (savedInstanceState == null) {
             displayFragmentWithId(R.id.nav_home)
         }
         onBackPressedDispatcher.addCallback {
-            if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is HomeFragment) {
-                moveTaskToBack(true)
-            } else {
-                displayFragmentWithId(R.id.nav_home)
+            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+            when {
+                current is ToolbarFragment && current.showBackButton -> {
+                    displayFragmentWithId(R.id.nav_settings)
+                }
+
+                current is HomeFragment -> {
+                    moveTaskToBack(true)
+                }
+
+                else -> {
+                    displayFragmentWithId(R.id.nav_home)
+                }
             }
         }
 
@@ -89,8 +91,6 @@ class MainActivity : ThemedActivity(),
         if (intent?.action == Intent.ACTION_VIEW) {
             onNewIntent(intent)
         }
-
-        refreshNavMenu(DataStore.enableClashAPI)
 
         // sdk 33 notification
         if (Build.VERSION.SDK_INT >= 33) {
@@ -110,12 +110,6 @@ class MainActivity : ThemedActivity(),
                 .setMessage(R.string.preview_version_hint)
                 .setPositiveButton(android.R.string.ok, null)
                 .show()
-        }
-    }
-
-    fun refreshNavMenu(clashApi: Boolean) {
-        if (::navigation.isInitialized) {
-            navigation.menu.findItem(R.id.nav_traffic)?.isVisible = clashApi
         }
     }
 
@@ -232,42 +226,33 @@ class MainActivity : ThemedActivity(),
             .show()
     }
 
-    override fun onNavigationItemSelected(item: MenuItem): Boolean {
-        if (item.isChecked) binding.drawerLayout.closeDrawers() else {
-            return displayFragmentWithId(item.itemId)
-        }
-        return true
-    }
-
-
     @SuppressLint("CommitTransaction")
     fun displayFragment(fragment: ToolbarFragment) {
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_holder, fragment)
             .commitAllowingStateLoss()
-        binding.drawerLayout.closeDrawers()
+    }
+
+    fun openSettingsSubPage(fragment: ToolbarFragment) {
+        displayFragment(fragment)
+        if (binding.bottomNav.selectedItemId != R.id.nav_settings) {
+            syncingBottomNav = true
+            binding.bottomNav.selectedItemId = R.id.nav_settings
+            syncingBottomNav = false
+        }
     }
 
     fun displayFragmentWithId(@IdRes id: Int): Boolean {
         when (id) {
             R.id.nav_home -> displayFragment(HomeFragment())
             R.id.nav_configuration -> displayFragment(ConfigurationFragment())
-            R.id.nav_route -> displayFragment(RouteFragment())
-            R.id.nav_settings -> displayFragment(SettingsFragment())
-            R.id.nav_traffic -> displayFragment(WebviewFragment())
-            R.id.nav_tools -> displayFragment(ToolsFragment())
-            R.id.nav_logcat -> displayFragment(LogcatFragment())
-            R.id.nav_about -> displayFragment(AboutFragment())
-
+            R.id.nav_settings -> displayFragment(SettingsHubFragment())
             else -> return false
         }
-        navigation.menu.findItem(id)?.isChecked = true
-        if (id == R.id.nav_home || id == R.id.nav_configuration || id == R.id.nav_settings) {
-            if (binding.bottomNav.selectedItemId != id) {
-                syncingBottomNav = true
-                binding.bottomNav.selectedItemId = id
-                syncingBottomNav = false
-            }
+        if (binding.bottomNav.selectedItemId != id) {
+            syncingBottomNav = true
+            binding.bottomNav.selectedItemId = id
+            syncingBottomNav = false
         }
         return true
     }
@@ -366,23 +351,7 @@ class MainActivity : ThemedActivity(),
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (super.onKeyDown(keyCode, event)) return true
-                binding.drawerLayout.open()
-                navigation.requestFocus()
-            }
-
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (binding.drawerLayout.isOpen) {
-                    binding.drawerLayout.close()
-                    return true
-                }
-            }
-        }
-
         if (super.onKeyDown(keyCode, event)) return true
-        if (binding.drawerLayout.isOpen) return false
 
         val fragment =
             supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment

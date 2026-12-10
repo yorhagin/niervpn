@@ -599,4 +599,10 @@
     <string name="home_select_server">Select a server to connect</string>
     <string name="home_disconnect">Disconnect</string>
     <string name="home_test_ping">Test</string>
+    <string name="advanced_settings">Advanced Settings</string>
+    <string name="settings_advanced_summary">Theme, Material You, DNS, keepalive &amp; VPN options</string>
+    <string name="settings_route_summary">Routing rules &amp; GeoIP / Geosite assets</string>
+    <string name="settings_log_summary">View and export runtime logs</string>
+    <string name="settings_tools_summary">STUN NAT test &amp; backup / restore</string>
+    <string name="settings_about_summary">Nier Vpn • Dev: YoRHa</string>
 </resources>

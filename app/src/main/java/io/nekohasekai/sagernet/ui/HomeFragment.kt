@@ -2,7 +2,6 @@ package io.nekohasekai.sagernet.ui
 
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.LayoutInflater
@@ -60,6 +59,8 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
 
     private val locationAdapter = LocationAdapter()
     private var profiles: List<ProxyEntity> = emptyList()
+    private var visibleProfiles: List<ProxyEntity> = emptyList()
+    private var locationsExpanded = false
     private var geoJob: Job? = null
     private var lastFetchedConnectedState: Boolean? = null
 
@@ -67,7 +68,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         super.onViewCreated(view, savedInstanceState)
         _binding = LayoutHomeBinding.bind(view)
 
-        toolbar.setTitle(R.string.app_name)
+        toolbar.title = ""
 
         binding.locationsList.layoutManager = LinearLayoutManager(requireContext())
         binding.locationsList.adapter = locationAdapter
@@ -91,6 +92,11 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         }
         binding.btnAddProfile.setOnClickListener(openProfiles)
         binding.btnEmptyAdd.setOnClickListener(openProfiles)
+
+        binding.locationsHeader.setOnClickListener {
+            if (profiles.size <= 1) return@setOnClickListener
+            setLocationsExpanded(!locationsExpanded)
+        }
 
         binding.btnTestPing.setOnClickListener {
             runLivePingTest()
@@ -140,10 +146,44 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                 profiles = all
                 binding.emptyProfilesCard.isVisible = profiles.isEmpty()
                 binding.locationsList.isVisible = profiles.isNotEmpty()
+                if (profiles.size <= 1) {
+                    locationsExpanded = false
+                }
                 updateSelectedCard()
-                locationAdapter.notifyDataSetChanged()
+                updateVisibleLocations()
             }
         }
+    }
+
+    private fun setLocationsExpanded(expanded: Boolean) {
+        locationsExpanded = expanded
+        _binding?.locationsExpandIcon?.animate()
+            ?.rotation(if (expanded) 180f else 0f)
+            ?.setDuration(180L)
+            ?.start()
+        updateVisibleLocations()
+    }
+
+    private fun updateVisibleLocations() {
+        val b = _binding ?: return
+        val hasMultiple = profiles.size > 1
+        b.locationsExpandIcon.isVisible = hasMultiple
+        b.locationsExpandIcon.rotation = if (locationsExpanded) 180f else 0f
+        b.locationsTitle.text = if (hasMultiple) {
+            "${getString(R.string.home_locations)} (${profiles.size})"
+        } else {
+            getString(R.string.home_locations)
+        }
+
+        visibleProfiles = when {
+            profiles.isEmpty() -> emptyList()
+            locationsExpanded -> profiles
+            else -> {
+                val active = profiles.find { it.id == DataStore.selectedProxy } ?: profiles.first()
+                listOf(active)
+            }
+        }
+        locationAdapter.notifyDataSetChanged()
     }
 
     private fun updateSelectedCard() {
@@ -171,18 +211,18 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         val loc = lastLocation
         val place = if (loc != null && loc.connected == state.connected) loc.displayPlace() else ""
 
+        val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
+
         when (state) {
             BaseService.State.Connected -> {
                 val base = getString(R.string.home_protected)
                 b.mapStatusText.text = if (place.isNotBlank()) "$base • $place" else base
-                val protectedColor = Color.parseColor("#2EBD85")
-                b.mapStatusText.setTextColor(protectedColor)
-                b.mapStatusIcon.imageTintList = ColorStateList.valueOf(protectedColor)
+                b.mapStatusText.setTextColor(primaryColor)
+                b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             }
 
             BaseService.State.Connecting -> {
                 b.mapStatusText.setText(R.string.connecting)
-                val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
                 b.mapStatusText.setTextColor(primaryColor)
                 b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             }
@@ -199,7 +239,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                 b.mapStatusText.text = if (place.isNotBlank()) "$base • $place" else base
                 val textColor = ctx.getColorAttr(android.R.attr.textColorPrimary)
                 b.mapStatusText.setTextColor(textColor)
-                b.mapStatusIcon.imageTintList = ColorStateList.valueOf(ctx.getColorAttr(R.attr.colorPrimary))
+                b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             }
         }
     }
@@ -445,7 +485,11 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                     if (old != entity.id) {
                         DataStore.selectedProxy = entity.id
                         updateSelectedCard()
-                        notifyDataSetChanged()
+                        if (locationsExpanded) {
+                            setLocationsExpanded(false)
+                        } else {
+                            updateVisibleLocations()
+                        }
                         runOnDefaultDispatcher {
                             ProfileManager.postUpdate(old, true)
                             ProfileManager.postUpdate(entity.id, true)
@@ -454,6 +498,8 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                             SagerNet.reloadService()
                             lastFetchedConnectedState = null
                         }
+                    } else if (profiles.size > 1) {
+                        setLocationsExpanded(!locationsExpanded)
                     }
                 }
             }
@@ -467,9 +513,9 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         }
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
-            holder.bind(profiles[position])
+            holder.bind(visibleProfiles[position])
         }
 
-        override fun getItemCount(): Int = profiles.size
+        override fun getItemCount(): Int = visibleProfiles.size
     }
 }
