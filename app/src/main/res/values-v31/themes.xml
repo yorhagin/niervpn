@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SagerNet.DynamicPrimary" parent="Theme.SagerNet">
+        <item name="colorPrimary">@android:color/system_accent1_600</item>
+        <item name="colorPrimaryDark">@android:color/system_accent1_700</item>
+        <item name="colorAccent">@android:color/system_accent1_400</item>
+        <item name="colorSecondary">@android:color/system_accent2_500</item>
+        <item name="colorMaterial100">@android:color/system_accent1_100</item>
+        <item name="colorMaterial300">@android:color/system_accent1_500</item>
+        <item name="android:windowBackground">@android:color/system_neutral1_50</item>
+    </style>
+
+    <style name="Theme.SagerNet.DynamicSecondary" parent="Theme.SagerNet">
+        <item name="colorPrimary">@android:color/system_accent2_600</item>
+        <item name="colorPrimaryDark">@android:color/system_accent2_700</item>
+        <item name="colorAccent">@android:color/system_accent2_400</item>
+        <item name="colorSecondary">@android:color/system_accent1_500</item>
+        <item name="colorMaterial100">@android:color/system_accent2_100</item>
+        <item name="colorMaterial300">@android:color/system_accent2_500</item>
+        <item name="android:windowBackground">@android:color/system_neutral2_50</item>
+    </style>
+
+    <style name="Theme.SagerNet.Dialog.DynamicPrimary" parent="Theme.SagerNet.Dialog">
+        <item name="colorPrimary">@android:color/system_accent1_600</item>
+        <item name="colorPrimaryDark">@android:color/system_accent1_700</item>
+        <item name="colorAccent">@android:color/system_accent1_400</item>
+        <item name="colorSecondary">@android:color/system_accent2_500</item>
+        <item name="colorMaterial100">@android:color/system_accent1_100</item>
+        <item name="colorMaterial300">@android:color/system_accent1_500</item>
+    </style>
+
+    <style name="Theme.SagerNet.Dialog.DynamicSecondary" parent="Theme.SagerNet.Dialog">
+        <item name="colorPrimary">@android:color/system_accent2_600</item>
+        <item name="colorPrimaryDark">@android:color/system_accent2_700</item>
+        <item name="colorAccent">@android:color/system_accent2_400</item>
+        <item name="colorSecondary">@android:color/system_accent1_500</item>
+        <item name="colorMaterial100">@android:color/system_accent2_100</item>
+        <item name="colorMaterial300">@android:color/system_accent2_500</item>
+    </style>
+</resources>

@@ -586,5 +586,17 @@
     <string name="keepalive_interval">Tunnel Keepalive Interval</string>
     <string name="keepalive_interval_summary">Periodically probe the proxy tunnel to keep ISP NAT alive and auto-reconnect if dropped</string>
     <string name="material_you">Material You</string>
-    <string name="material_you_summary">Use Material 3 UI with Dynamic Colors on Android 12+</string>
+    <string name="material_you_summary">Adapt colors dynamically from wallpaper (Android 12+)</string>
+    <string name="material_you_palette">Material You Palette</string>
+    <string name="palette_primary">Primary</string>
+    <string name="palette_secondary">Secondary</string>
+    <string name="menu_home">Home</string>
+    <string name="menu_profiles">Profiles</string>
+    <string name="home_protected">Protected</string>
+    <string name="home_unprotected">Unprotected</string>
+    <string name="home_locations">Locations</string>
+    <string name="home_no_profiles">No profiles added yet</string>
+    <string name="home_select_server">Select a server to connect</string>
+    <string name="home_disconnect">Disconnect</string>
+    <string name="home_test_ping">Test</string>
 </resources>

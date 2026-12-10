@@ -57,17 +57,40 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         }
 
         val materialYou = findPreference<SwitchPreference>(Key.MATERIAL_YOU)!!
+        val materialYouPalette = findPreference<SimpleMenuPreference>(Key.MATERIAL_YOU_PALETTE)!!
+        materialYouPalette.isEnabled = DataStore.materialYou
         materialYou.setOnPreferenceChangeListener { _, newValue ->
             val enabled = newValue as Boolean
             appTheme.isEnabled = !enabled
+            materialYouPalette.isEnabled = enabled
             if (DataStore.serviceState.started) {
                 SagerNet.reloadService()
             }
-            val theme = if (enabled) R.style.Theme_SagerNet_Material3 else Theme.getTheme(DataStore.appTheme)
+            val theme = if (enabled) {
+                Theme.getDynamicTheme(DataStore.materialYouPalette)
+            } else {
+                Theme.getTheme(DataStore.appTheme)
+            }
             app.setTheme(theme)
             requireActivity().apply {
                 setTheme(theme)
                 ActivityCompat.recreate(this)
+            }
+            true
+        }
+
+        materialYouPalette.setOnPreferenceChangeListener { _, newValue ->
+            val palette = (newValue as String).toIntOrNull() ?: 0
+            if (DataStore.materialYou) {
+                if (DataStore.serviceState.started) {
+                    SagerNet.reloadService()
+                }
+                val theme = Theme.getDynamicTheme(palette)
+                app.setTheme(theme)
+                requireActivity().apply {
+                    setTheme(theme)
+                    ActivityCompat.recreate(this)
+                }
             }
             true
         }

@@ -48,6 +48,7 @@ class MainActivity : ThemedActivity(),
 
     lateinit var binding: LayoutMainBinding
     lateinit var navigation: NavigationView
+    private var syncingBottomNav = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,26 +66,34 @@ class MainActivity : ThemedActivity(),
             binding.drawerLayout.removeView(binding.navView)
         }
         navigation.setNavigationItemSelectedListener(this)
+        binding.bottomNav.setOnItemSelectedListener { item ->
+            if (syncingBottomNav) return@setOnItemSelectedListener true
+            displayFragmentWithId(item.itemId)
+        }
 
         if (savedInstanceState == null) {
-            displayFragmentWithId(R.id.nav_configuration)
+            displayFragmentWithId(R.id.nav_home)
         }
         onBackPressedDispatcher.addCallback {
-            if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {
+            if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is HomeFragment) {
                 moveTaskToBack(true)
             } else {
-                displayFragmentWithId(R.id.nav_configuration)
+                displayFragmentWithId(R.id.nav_home)
             }
         }
 
         binding.fab.setOnClickListener {
-            if (DataStore.serviceState.canStop) SagerNet.stopService() else connect.launch(
-                null
-            )
+            toggleService()
         }
         binding.stats.setOnClickListener { if (DataStore.serviceState.connected) binding.stats.testConnection() }
 
         setContentView(binding.root)
+        val restoredFragment = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+        if (restoredFragment is HomeFragment || (restoredFragment != null && restoredFragment !is ConfigurationFragment && !DataStore.showBottomBar)) {
+            binding.stats.allowShow = false
+            binding.stats.performHide()
+            binding.fab.hide()
+        }
         changeState(BaseService.State.Idle)
         connection.connect(this, this)
         DataStore.configurationStore.registerChangeListener(this)
@@ -130,6 +139,10 @@ class MainActivity : ThemedActivity(),
         runOnDefaultDispatcher {
             importProfile(uri)
         }
+    }
+
+    fun toggleService() {
+        if (DataStore.serviceState.canStop) SagerNet.stopService() else connect.launch(null)
     }
 
     fun urlTest(): Int {
@@ -241,7 +254,11 @@ class MainActivity : ThemedActivity(),
 
     @SuppressLint("CommitTransaction")
     fun displayFragment(fragment: ToolbarFragment) {
-        if (fragment is ConfigurationFragment) {
+        if (fragment is HomeFragment) {
+            binding.stats.allowShow = false
+            binding.stats.performHide()
+            binding.fab.hide()
+        } else if (fragment is ConfigurationFragment) {
             binding.stats.allowShow = true
             binding.fab.show()
         } else if (!DataStore.showBottomBar) {
@@ -257,10 +274,8 @@ class MainActivity : ThemedActivity(),
 
     fun displayFragmentWithId(@IdRes id: Int): Boolean {
         when (id) {
-            R.id.nav_configuration -> {
-                displayFragment(ConfigurationFragment())
-            }
-
+            R.id.nav_home -> displayFragment(HomeFragment())
+            R.id.nav_configuration -> displayFragment(ConfigurationFragment())
             R.id.nav_route -> displayFragment(RouteFragment())
             R.id.nav_settings -> displayFragment(SettingsFragment())
             R.id.nav_traffic -> displayFragment(WebviewFragment())
@@ -270,7 +285,14 @@ class MainActivity : ThemedActivity(),
 
             else -> return false
         }
-        navigation.menu.findItem(id).isChecked = true
+        navigation.menu.findItem(id)?.isChecked = true
+        if (id == R.id.nav_home || id == R.id.nav_configuration || id == R.id.nav_settings) {
+            if (binding.bottomNav.selectedItemId != id) {
+                syncingBottomNav = true
+                binding.bottomNav.selectedItemId = id
+                syncingBottomNav = false
+            }
+        }
         return true
     }
 
@@ -283,6 +305,9 @@ class MainActivity : ThemedActivity(),
 
         binding.fab.changeState(state, DataStore.serviceState, animate)
         binding.stats.changeState(state)
+        (supportFragmentManager.findFragmentById(R.id.fragment_holder) as? HomeFragment)?.updateState(
+            state
+        )
         if (msg != null) snackbar(getString(R.string.vpn_error, msg)).show()
     }
 
@@ -322,6 +347,9 @@ class MainActivity : ThemedActivity(),
     // ONLY do UI update here, write DB in bg process
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {
         binding.stats.updateSpeed(stats.txRateProxy, stats.rxRateProxy)
+        (supportFragmentManager.findFragmentById(R.id.fragment_holder) as? HomeFragment)?.updateSpeed(
+            stats
+        )
     }
 
     override fun cbTrafficUpdate(data: TrafficData) {

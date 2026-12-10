@@ -20,6 +20,14 @@
             app:title="@string/material_you" />
         <moe.matsuri.nb4a.ui.SimpleMenuPreference
             app:defaultValue="0"
+            app:entries="@array/material_you_palette_entry"
+            app:entryValues="@array/material_you_palette_value"
+            app:icon="@drawable/ic_baseline_layers_24"
+            app:key="materialYouPalette"
+            app:title="@string/material_you_palette"
+            app:useSimpleSummaryProvider="true" />
+        <moe.matsuri.nb4a.ui.SimpleMenuPreference
+            app:defaultValue="0"
             app:entries="@array/night_mode"
             app:entryValues="@array/int_array_4"
             app:icon="@drawable/ic_baseline_wb_sunny_24"

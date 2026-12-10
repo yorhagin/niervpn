@@ -41,16 +41,32 @@ object Theme {
         context.setTheme(getDialogTheme())
     }
 
+    fun getDynamicTheme(palette: Int = DataStore.materialYouPalette): Int {
+        return if (palette == 1) {
+            R.style.Theme_SagerNet_DynamicSecondary
+        } else {
+            R.style.Theme_SagerNet_DynamicPrimary
+        }
+    }
+
+    fun getDynamicDialogTheme(palette: Int = DataStore.materialYouPalette): Int {
+        return if (palette == 1) {
+            R.style.Theme_SagerNet_Dialog_DynamicSecondary
+        } else {
+            R.style.Theme_SagerNet_Dialog_DynamicPrimary
+        }
+    }
+
     fun getTheme(): Int {
         if (DataStore.materialYou) {
-            return R.style.Theme_SagerNet_Material3
+            return getDynamicTheme()
         }
         return getTheme(DataStore.appTheme)
     }
 
     fun getDialogTheme(): Int {
         if (DataStore.materialYou) {
-            return R.style.Theme_SagerNet_Dialog_Material3
+            return getDynamicDialogTheme()
         }
         return getDialogTheme(DataStore.appTheme)
     }

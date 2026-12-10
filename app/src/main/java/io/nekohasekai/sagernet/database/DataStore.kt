@@ -98,6 +98,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var isExpert by configurationStore.boolean(Key.APP_EXPERT)
     var appTheme by configurationStore.int(Key.APP_THEME)
     var materialYou by configurationStore.boolean(Key.MATERIAL_YOU)
+    var materialYouPalette by configurationStore.stringToInt(Key.MATERIAL_YOU_PALETTE) { 0 }
     var nightTheme by configurationStore.stringToInt(Key.NIGHT_THEME)
     var serviceMode by configurationStore.string(Key.SERVICE_MODE) { Key.MODE_VPN }
 
