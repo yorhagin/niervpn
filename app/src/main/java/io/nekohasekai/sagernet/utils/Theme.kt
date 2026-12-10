@@ -42,10 +42,16 @@ object Theme {
     }
 
     fun getTheme(): Int {
+        if (DataStore.materialYou) {
+            return R.style.Theme_SagerNet_Material3
+        }
         return getTheme(DataStore.appTheme)
     }
 
     fun getDialogTheme(): Int {
+        if (DataStore.materialYou) {
+            return R.style.Theme_SagerNet_Dialog_Material3
+        }
         return getDialogTheme(DataStore.appTheme)
     }
 

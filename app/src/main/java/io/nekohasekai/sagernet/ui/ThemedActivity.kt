@@ -11,8 +11,10 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.color.DynamicColors
 import com.google.android.material.snackbar.Snackbar
 import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.utils.Theme
 
 abstract class ThemedActivity : AppCompatActivity {
@@ -28,6 +30,9 @@ abstract class ThemedActivity : AppCompatActivity {
             Theme.apply(this)
         } else {
             Theme.applyDialog(this)
+        }
+        if (DataStore.materialYou) {
+            DynamicColors.applyToActivityIfAvailable(this)
         }
         Theme.applyNightTheme()
 

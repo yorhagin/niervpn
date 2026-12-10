@@ -2,7 +2,8 @@
 <resources>
     <string name="app_name" translatable="false">Nier Vpn</string>
     <string name="app_name_long" translatable="false">Nier Vpn</string>
-    <string name="app_desc">The universal proxy toolchain for Android, written in Kotlin.</string>
+    <string name="app_desc" translatable="false">A minimal proxy toolchain</string>
+    <string name="app_desc_minimal" translatable="false">A minimal proxy toolchain</string>
     <string name="project">Project</string>
     <string name="github">Source code</string>
     <string name="telegram">Telegram update channel</string>
@@ -584,4 +585,6 @@
     <string name="instagram">Instagram</string>
     <string name="keepalive_interval">Tunnel Keepalive Interval</string>
     <string name="keepalive_interval_summary">Periodically probe the proxy tunnel to keep ISP NAT alive and auto-reconnect if dropped</string>
+    <string name="material_you">Material You</string>
+    <string name="material_you_summary">Use Material 3 UI with Dynamic Colors on Android 12+</string>
 </resources>

@@ -42,11 +42,28 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         addPreferencesFromResource(R.xml.global_preferences)
 
         val appTheme = findPreference<ColorPickerPreference>(Key.APP_THEME)!!
+        appTheme.isEnabled = !DataStore.materialYou
         appTheme.setOnPreferenceChangeListener { _, newTheme ->
             if (DataStore.serviceState.started) {
                 SagerNet.reloadService()
             }
             val theme = Theme.getTheme(newTheme as Int)
+            app.setTheme(theme)
+            requireActivity().apply {
+                setTheme(theme)
+                ActivityCompat.recreate(this)
+            }
+            true
+        }
+
+        val materialYou = findPreference<SwitchPreference>(Key.MATERIAL_YOU)!!
+        materialYou.setOnPreferenceChangeListener { _, newValue ->
+            val enabled = newValue as Boolean
+            appTheme.isEnabled = !enabled
+            if (DataStore.serviceState.started) {
+                SagerNet.reloadService()
+            }
+            val theme = if (enabled) R.style.Theme_SagerNet_Material3 else Theme.getTheme(DataStore.appTheme)
             app.setTheme(theme)
             requireActivity().apply {
                 setTheme(theme)
@@ -142,12 +159,6 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         val resolveDestination = findPreference<SwitchPreference>(Key.RESOLVE_DESTINATION)!!
         val acquireWakeLock = findPreference<SwitchPreference>(Key.ACQUIRE_WAKE_LOCK)!!
         val keepaliveInterval = findPreference<SimpleMenuPreference>(Key.KEEPALIVE_INTERVAL)!!
-        val enableClashAPI = findPreference<SwitchPreference>(Key.ENABLE_CLASH_API)!!
-        enableClashAPI.setOnPreferenceChangeListener { _, newValue ->
-            (activity as MainActivity?)?.refreshNavMenu(newValue as Boolean)
-            needReload()
-            true
-        }
 
         mixedPort.onPreferenceChangeListener = reloadListener
         appendHttpProxy.onPreferenceChangeListener = reloadListener
