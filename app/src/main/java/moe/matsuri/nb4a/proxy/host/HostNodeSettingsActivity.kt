@@ -20,11 +20,13 @@ import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ktx.runOnIoDispatcher
 import io.nekohasekai.sagernet.ui.ThemedActivity
 import io.nekohasekai.sagernet.ui.profile.ProfileSettingsActivity
-import io.nekohasekai.sagernet.widget.QRCodeDialog
 import moe.matsuri.nb4a.proxy.config.ConfigBean
-import moe.matsuri.nb4a.ui.ModernSheetMenu
 
 class HostNodeSettingsActivity : ThemedActivity() {
+
+    companion object {
+        const val EXTRA_HOST_PROTOCOL = "host_protocol"
+    }
 
     private lateinit var binding: LayoutHostNodeBinding
     private var editingId: Long = 0L
@@ -48,10 +50,15 @@ class HostNodeSettingsActivity : ThemedActivity() {
         }
 
         editingId = intent.getLongExtra(ProfileSettingsActivity.EXTRA_PROFILE_ID, 0L)
+        val requestedProtocol = intent.getStringExtra(EXTRA_HOST_PROTOCOL)
+            ?.takeIf { it.isNotBlank() }
+            ?: HostNodeConfig.PROTO_TAILSCALE
 
-        binding.protocolPicker.setOnClickListener {
-            showProtocolSheet()
-        }
+        binding.chipProtoWg.setOnClickListener { selectDirectProtocol(HostNodeConfig.PROTO_WIREGUARD) }
+        binding.chipProtoMixed.setOnClickListener { selectDirectProtocol(HostNodeConfig.PROTO_MIXED) }
+        binding.chipProtoSocks.setOnClickListener { selectDirectProtocol(HostNodeConfig.PROTO_SOCKS) }
+        binding.chipProtoHttp.setOnClickListener { selectDirectProtocol(HostNodeConfig.PROTO_HTTP) }
+        binding.chipProtoDirect.setOnClickListener { selectDirectProtocol(HostNodeConfig.PROTO_DIRECT) }
 
         binding.inputWgPrivateKey.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -83,7 +90,7 @@ class HostNodeSettingsActivity : ThemedActivity() {
             binding.inputWgPeerPublicKey.setText(clientPub)
             Toast.makeText(
                 this,
-                "Generated client keypair. Use Copy Client Config or Client QR to pair peer.",
+                "Generated client keypair. Tap Show Client Config to pair peer.",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -108,21 +115,17 @@ class HostNodeSettingsActivity : ThemedActivity() {
             }
         }
 
-        binding.btnCopyClientConfig.setOnClickListener {
-            val payload = buildSharePayload()
-            val ok = SagerNet.trySetPrimaryClip(payload)
-            Toast.makeText(
-                this,
-                if (ok) R.string.action_export_msg else R.string.action_export_err,
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-
-        binding.btnShowClientQr.setOnClickListener {
+        binding.btnShowClientConfig.setOnClickListener {
+            val spec = buildSpecFromInputs()
             val payload = buildSharePayload()
             val title = binding.inputName.text?.toString()?.trim().orEmpty()
-                .ifBlank { HostNodeConfig.displayType(buildSpecFromInputs()) }
-            QRCodeDialog(payload, title).show(supportFragmentManager, "host_client_qr")
+                .ifBlank { HostNodeConfig.displayType(spec) }
+            HostClientConfigSheet.show(
+                this,
+                getString(R.string.host_client_config_title),
+                "$title • ${HostNodeConfig.displayType(spec)}",
+                payload
+            )
         }
 
         binding.btnSaveNode.setOnClickListener {
@@ -153,8 +156,8 @@ class HostNodeSettingsActivity : ThemedActivity() {
                     applySpecToInputs(existingSpec)
                 } else {
                     val defaultSpec = HostNodeConfig.HostNodeSpec(
-                        protocol = HostNodeConfig.PROTO_TAILSCALE,
-                        port = 10808,
+                        protocol = requestedProtocol,
+                        port = if (requestedProtocol == HostNodeConfig.PROTO_WIREGUARD) 51820 else 10808,
                         wgPrivateKey = HostNodeConfig.generateWireGuardPrivateKey(),
                         relayNodeId = HostNodeConfig.generateRandomNodeId()
                     )
@@ -229,11 +232,19 @@ class HostNodeSettingsActivity : ThemedActivity() {
         updateProtocolVisibility()
     }
 
-    private fun updateProtocolVisibility() {
-        val label = HostNodeConfig.protocols.firstOrNull { it.first == selectedProtocol }?.second
-            ?: selectedProtocol
-        binding.selectedProtocolText.text = label
+    private fun selectDirectProtocol(protoId: String) {
+        if (selectedProtocol == protoId) return
+        val prevPort = binding.inputListenPort.text?.toString()?.toIntOrNull()
+        selectedProtocol = protoId
+        if (protoId == HostNodeConfig.PROTO_WIREGUARD && (prevPort == null || prevPort == 10808)) {
+            binding.inputListenPort.setText("51820")
+        } else if (protoId != HostNodeConfig.PROTO_WIREGUARD && (prevPort == null || prevPort == 51820)) {
+            binding.inputListenPort.setText("10808")
+        }
+        updateProtocolVisibility()
+    }
 
+    private fun updateProtocolVisibility() {
         val isTailscale = selectedProtocol == HostNodeConfig.PROTO_TAILSCALE
         val isRelay = selectedProtocol == HostNodeConfig.PROTO_RELAY
         val isWg = selectedProtocol == HostNodeConfig.PROTO_WIREGUARD
@@ -246,6 +257,19 @@ class HostNodeSettingsActivity : ThemedActivity() {
             HostNodeConfig.PROTO_HTTP
         )
 
+        supportActionBar?.title = when {
+            isTailscale -> getString(R.string.host_mode_tailscale)
+            isRelay -> getString(R.string.host_mode_relay)
+            else -> getString(R.string.host_mode_direct)
+        }
+
+        binding.directProtocolScroll.isVisible = isDirectProto
+        binding.chipProtoWg.isChecked = isWg
+        binding.chipProtoMixed.isChecked = selectedProtocol == HostNodeConfig.PROTO_MIXED
+        binding.chipProtoSocks.isChecked = selectedProtocol == HostNodeConfig.PROTO_SOCKS
+        binding.chipProtoHttp.isChecked = selectedProtocol == HostNodeConfig.PROTO_HTTP
+        binding.chipProtoDirect.isChecked = isDirectRelay
+
         binding.sectionUpnp.isVisible = isDirectProto
         binding.sectionTailscale.isVisible = isTailscale
         binding.sectionRelay.isVisible = isRelay
@@ -254,28 +278,6 @@ class HostNodeSettingsActivity : ThemedActivity() {
         binding.sectionWireguard.isVisible = isWg
         binding.sectionAuth.isVisible = isAuth
         binding.sectionDirect.isVisible = isDirectRelay
-    }
-
-    private fun showProtocolSheet() {
-        val sheet = ModernSheetMenu(this, getString(R.string.host_protocol))
-        for ((protoId, protoName) in HostNodeConfig.protocols) {
-            sheet.addAction(
-                label = protoName,
-                checked = protoId == selectedProtocol
-            ) {
-                if (selectedProtocol != protoId) {
-                    val prevPort = binding.inputListenPort.text?.toString()?.toIntOrNull()
-                    selectedProtocol = protoId
-                    if (protoId == HostNodeConfig.PROTO_WIREGUARD && (prevPort == null || prevPort == 10808)) {
-                        binding.inputListenPort.setText("51820")
-                    } else if (protoId != HostNodeConfig.PROTO_WIREGUARD && (prevPort == null || prevPort == 51820)) {
-                        binding.inputListenPort.setText("10808")
-                    }
-                    updateProtocolVisibility()
-                }
-            }
-        }
-        sheet.show()
     }
 
     private fun buildSpecFromInputs(): HostNodeConfig.HostNodeSpec {

@@ -28,8 +28,9 @@ object UpnpPortMapper {
     fun fetchPublicIp(): String? {
         val endpoints = listOf(
             "https://api.ipify.org",
-            "https://ifconfig.me/ip",
-            "https://icanhazip.com"
+            "https://ipv4.icanhazip.com",
+            "https://v4.ident.me",
+            "https://checkip.amazonaws.com"
         )
         for (endpoint in endpoints) {
             val ip = runCatching {
@@ -49,8 +50,8 @@ object UpnpPortMapper {
                     conn.disconnect()
                 }
             }.getOrNull()
-            if (!ip.isNullOrBlank() && isValidIpLiteral(ip)) {
-                return ip
+            if (!ip.isNullOrBlank() && isValidIpv4(ip)) {
+                return ip.trim()
             }
         }
         return null
@@ -263,8 +264,15 @@ object UpnpPortMapper {
         }
     }
 
-    private fun isValidIpLiteral(value: String): Boolean {
-        if (value.length > 64 || value.contains("<") || value.contains(" ")) return false
-        return value.contains('.') || value.contains(':')
+    fun isValidIpv4(value: String): Boolean {
+        val s = value.trim()
+        val parts = s.split('.')
+        if (parts.size != 4) return false
+        for (part in parts) {
+            if (part.isEmpty() || part.length > 3 || !part.all { it in '0'..'9' }) return false
+            val n = part.toIntOrNull() ?: return false
+            if (n !in 0..255) return false
+        }
+        return true
     }
 }

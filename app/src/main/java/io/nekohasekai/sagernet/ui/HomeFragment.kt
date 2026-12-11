@@ -33,6 +33,7 @@ import io.nekohasekai.sagernet.ktx.snackbar
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import libcore.Libcore
+import moe.matsuri.nb4a.proxy.host.UpnpPortMapper
 import moe.matsuri.nb4a.utils.Util
 import org.json.JSONObject
 
@@ -217,10 +218,11 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             )
             b.selectedProfileName.text = selected.displayName()
             val parts = mutableListOf(selected.displayType())
+            val validIp = loc?.ip?.takeIf { UpnpPortMapper.isValidIpv4(it) }
             if (DataStore.alwaysShowAddress) {
                 parts.add(selected.displayAddress())
-            } else if (loc != null && loc.ip.isNotBlank() && loc.connected == (DataStore.serviceState.connected && !isHost)) {
-                parts.add(loc.ip)
+            } else if (validIp != null && loc?.connected == (DataStore.serviceState.connected && !isHost)) {
+                parts.add(validIp)
             }
             b.selectedProfileDetail.text = parts.joinToString(" • ")
         } else {
@@ -239,10 +241,11 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
 
         when (state) {
             BaseService.State.Connected -> {
+                val hostIp = loc?.ip?.takeIf { UpnpPortMapper.isValidIpv4(it) }
                 if (isHost) {
                     b.mapStatusIcon.setImageResource(R.drawable.ic_hardware_router)
-                    b.mapStatusText.text = if (loc != null && loc.ip.isNotBlank()) {
-                        "${getString(R.string.home_hosting)} • ${loc.ip}"
+                    b.mapStatusText.text = if (hostIp != null) {
+                        "${getString(R.string.home_hosting)} • $hostIp"
                     } else {
                         getString(R.string.home_hosting)
                     }
@@ -273,8 +276,10 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
 
             else -> {
                 b.mapStatusIcon.setImageResource(R.drawable.ic_baseline_security_24)
-                b.mapStatusText.text = if (loc != null && !loc.connected && loc.ip.isNotBlank()) {
-                    "${getString(R.string.home_unprotected)} • ${loc.ip}"
+                val unprotectedIpv4 = loc?.takeIf { !it.connected }?.ip
+                    ?.takeIf { UpnpPortMapper.isValidIpv4(it) }
+                b.mapStatusText.text = if (unprotectedIpv4 != null) {
+                    "${getString(R.string.home_unprotected)} • $unprotectedIpv4"
                 } else {
                     getString(R.string.home_unprotected)
                 }
@@ -354,9 +359,11 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             lastFetchedConnectedState = useProxy
             onMainDispatcher {
                 val b = _binding ?: return@onMainDispatcher
-                b.worldMap.updateLocation(
-                    loc.lat, loc.lon, loc.countryCode, loc.displayPlace(), useProxy
-                )
+                if (!loc.lat.isNaN() && !loc.lon.isNaN()) {
+                    b.worldMap.updateLocation(
+                        loc.lat, loc.lon, loc.countryCode, loc.displayPlace(), useProxy
+                    )
+                }
                 updateStatusPill(DataStore.serviceState)
                 updateSelectedCard()
             }
@@ -376,10 +383,30 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         }
 
         try {
+            // Strictly resolve IPv4 first so UI never displays IPv6
+            var ipv4: String? = null
+            for (v4Endpoint in listOf(
+                "https://api.ipify.org",
+                "https://ipv4.icanhazip.com",
+                "https://v4.ident.me"
+            )) {
+                val candidate = runCatching {
+                    val resp = client.newRequest().apply {
+                        setURL(v4Endpoint)
+                        setUserAgent("NierVpn")
+                    }.execute()
+                    Util.getStringBox(resp.contentString).trim()
+                }.getOrNull()
+                if (!candidate.isNullOrBlank() && UpnpPortMapper.isValidIpv4(candidate)) {
+                    ipv4 = candidate
+                    break
+                }
+            }
+
             // Endpoint 1: ipwho.is (HTTPS, no key)
             runCatching {
                 val resp = client.newRequest().apply {
-                    setURL("https://ipwho.is/")
+                    setURL(if (ipv4 != null) "https://ipwho.is/$ipv4" else "https://ipwho.is/")
                     setUserAgent("NierVpn")
                 }.execute()
                 val obj = JSONObject(Util.getStringBox(resp.contentString))
@@ -387,8 +414,10 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                     val lat = obj.optDouble("latitude", Double.NaN)
                     val lon = obj.optDouble("longitude", Double.NaN)
                     if (!lat.isNaN() && !lon.isNaN()) {
+                        val safeIp = ipv4 ?: obj.optString("ip", "")
+                            .takeIf { UpnpPortMapper.isValidIpv4(it) }.orEmpty()
                         return IpLocation(
-                            ip = obj.optString("ip", ""),
+                            ip = safeIp,
                             city = obj.optString("city", ""),
                             country = obj.optString("country", ""),
                             countryCode = obj.optString("country_code", ""),
@@ -403,15 +432,17 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             // Endpoint 2: ipapi.co (HTTPS, no key)
             runCatching {
                 val resp = client.newRequest().apply {
-                    setURL("https://ipapi.co/json/")
+                    setURL(if (ipv4 != null) "https://ipapi.co/$ipv4/json/" else "https://ipapi.co/json/")
                     setUserAgent("NierVpn")
                 }.execute()
                 val obj = JSONObject(Util.getStringBox(resp.contentString))
                 val lat = obj.optDouble("latitude", Double.NaN)
                 val lon = obj.optDouble("longitude", Double.NaN)
                 if (!lat.isNaN() && !lon.isNaN()) {
+                    val safeIp = ipv4 ?: obj.optString("ip", "")
+                        .takeIf { UpnpPortMapper.isValidIpv4(it) }.orEmpty()
                     return IpLocation(
-                        ip = obj.optString("ip", ""),
+                        ip = safeIp,
                         city = obj.optString("city", ""),
                         country = obj.optString("country_name", ""),
                         countryCode = obj.optString("country_code", ""),
@@ -425,7 +456,13 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             // Endpoint 3: ip-api.com (fallback)
             runCatching {
                 val resp = client.newRequest().apply {
-                    setURL("http://ip-api.com/json/?fields=status,country,countryCode,city,lat,lon,query")
+                    setURL(
+                        if (ipv4 != null) {
+                            "http://ip-api.com/json/$ipv4?fields=status,country,countryCode,city,lat,lon,query"
+                        } else {
+                            "http://ip-api.com/json/?fields=status,country,countryCode,city,lat,lon,query"
+                        }
+                    )
                     setUserAgent("NierVpn")
                 }.execute()
                 val obj = JSONObject(Util.getStringBox(resp.contentString))
@@ -433,8 +470,10 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                     val lat = obj.optDouble("lat", Double.NaN)
                     val lon = obj.optDouble("lon", Double.NaN)
                     if (!lat.isNaN() && !lon.isNaN()) {
+                        val safeIp = ipv4 ?: obj.optString("query", "")
+                            .takeIf { UpnpPortMapper.isValidIpv4(it) }.orEmpty()
                         return IpLocation(
-                            ip = obj.optString("query", ""),
+                            ip = safeIp,
                             city = obj.optString("city", ""),
                             country = obj.optString("country", ""),
                             countryCode = obj.optString("countryCode", ""),
@@ -444,6 +483,18 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                         )
                     }
                 }
+            }
+
+            if (ipv4 != null) {
+                return IpLocation(
+                    ip = ipv4,
+                    city = "",
+                    country = "",
+                    countryCode = "",
+                    lat = Double.NaN,
+                    lon = Double.NaN,
+                    connected = useProxy
+                )
             }
         } finally {
             runCatching { client.close() }

@@ -652,6 +652,17 @@
     <string name="host_forward_port">Forward Target Port</string>
     <string name="host_copy_client">Copy Client Config</string>
     <string name="host_client_qr">Client QR</string>
+    <string name="host_show_client_config">👁 Show Client Config</string>
+    <string name="host_copy_config_btn">📋 Copy Config</string>
+    <string name="host_client_config_title">Client Config</string>
+    <string name="proxy_chain_summary">Chain multiple proxies together for multi-hop routing</string>
+    <string name="host_choose_subtitle">Choose how remote peers will reach this device</string>
+    <string name="host_mode_tailscale">Tailscale / Headscale Exit Node</string>
+    <string name="host_mode_tailscale_summary">Cross-country exit node through any Wi-Fi NAT or 4G/5G CGNAT</string>
+    <string name="host_mode_relay">Reverse Relay</string>
+    <string name="host_mode_relay_summary">Outbound tunnel through your own VPS relay — works behind CGNAT</string>
+    <string name="host_mode_direct">Direct / UPnP</string>
+    <string name="host_mode_direct_summary">WireGuard, Mixed, SOCKS5, HTTP, or Port Relay over LAN or UPnP</string>
     <string name="tailscale_peer">Tailscale Peer</string>
     <string name="tailscale_exit_node_hint">Exit Node Name or Tailscale IP</string>
     <string name="more_options">More Options</string>

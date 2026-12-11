@@ -53,8 +53,10 @@ import java.util.zip.ZipInputStream
 
 class AddProfileActivity : ThemedActivity() {
 
+    private enum class Step { CHOOSE_MODE, CONNECT_PEER, HOST_NODE }
+
     private lateinit var binding: LayoutAddProfileBinding
-    private var inConnectPeerStep = false
+    private var currentStep = Step.CHOOSE_MODE
 
     private val importFile =
         registerForActivityResult(ActivityResultContracts.GetContent()) { file ->
@@ -129,7 +131,7 @@ class AddProfileActivity : ThemedActivity() {
         }
 
         onBackPressedDispatcher.addCallback {
-            if (inConnectPeerStep) {
+            if (currentStep != Step.CHOOSE_MODE) {
                 showChooseModeStep()
             } else {
                 finish()
@@ -141,9 +143,23 @@ class AddProfileActivity : ThemedActivity() {
         }
 
         binding.cardHostNode.setOnClickListener {
-            startActivity(Intent(this, HostNodeSettingsActivity::class.java))
+            showHostNodeStep()
+        }
+
+        binding.cardProxyChain.setOnClickListener {
+            startActivity(Intent(this, ChainSettingsActivity::class.java))
             finish()
         }
+
+        val launchHost: (String) -> Unit = { protocol ->
+            startActivity(Intent(this, HostNodeSettingsActivity::class.java).apply {
+                putExtra(HostNodeSettingsActivity.EXTRA_HOST_PROTOCOL, protocol)
+            })
+            finish()
+        }
+        binding.cardHostTailscale.setOnClickListener { launchHost(HostNodeConfig.PROTO_TAILSCALE) }
+        binding.cardHostRelay.setOnClickListener { launchHost(HostNodeConfig.PROTO_RELAY) }
+        binding.cardHostDirect.setOnClickListener { launchHost(HostNodeConfig.PROTO_WIREGUARD) }
 
         binding.rowScanQr.setOnClickListener {
             startActivity(Intent(this, ScannerActivity::class.java))
@@ -163,17 +179,27 @@ class AddProfileActivity : ThemedActivity() {
     }
 
     private fun showChooseModeStep() {
-        inConnectPeerStep = false
+        currentStep = Step.CHOOSE_MODE
         supportActionBar?.setTitle(R.string.add_profile)
         binding.stepChooseMode.isVisible = true
         binding.stepConnectPeer.isVisible = false
+        binding.stepHostNode.isVisible = false
     }
 
     private fun showConnectPeerStep() {
-        inConnectPeerStep = true
+        currentStep = Step.CONNECT_PEER
         supportActionBar?.setTitle(R.string.connect_to_peer)
         binding.stepChooseMode.isVisible = false
         binding.stepConnectPeer.isVisible = true
+        binding.stepHostNode.isVisible = false
+    }
+
+    private fun showHostNodeStep() {
+        currentStep = Step.HOST_NODE
+        supportActionBar?.setTitle(R.string.host_a_node)
+        binding.stepChooseMode.isVisible = false
+        binding.stepConnectPeer.isVisible = false
+        binding.stepHostNode.isVisible = true
     }
 
     private fun populateProtocolGrid() {
@@ -226,9 +252,6 @@ class AddProfileActivity : ThemedActivity() {
             },
             getString(R.string.custom_config) to {
                 Intent(this, ConfigSettingActivity::class.java)
-            },
-            getString(R.string.proxy_chain) to {
-                Intent(this, ChainSettingsActivity::class.java)
             }
         )
 
@@ -408,7 +431,7 @@ class AddProfileActivity : ThemedActivity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == android.R.id.home) {
-            if (inConnectPeerStep) {
+            if (currentStep != Step.CHOOSE_MODE) {
                 showChooseModeStep()
             } else {
                 finish()

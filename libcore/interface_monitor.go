@@ -19,6 +19,10 @@ func (s *interfaceMonitorStub) Close() error {
 }
 
 func (s *interfaceMonitorStub) DefaultInterface() *control.Interface {
+	_, def, err := readAndroidInterfaces()
+	if err == nil && def != nil {
+		return def
+	}
 	return nil
 }
 

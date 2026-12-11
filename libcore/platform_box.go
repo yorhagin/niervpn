@@ -3,10 +3,10 @@ package libcore
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"libcore/procfs"
 	"log"
+	"net"
 	"net/netip"
 	"strings"
 	"syscall"
@@ -18,6 +18,7 @@ import (
 	sblog "github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	tun "github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
 	N "github.com/sagernet/sing/common/network"
@@ -89,11 +90,95 @@ func (w *boxPlatformInterfaceWrapper) CreateDefaultInterfaceMonitor(l logger.Log
 }
 
 func (w *boxPlatformInterfaceWrapper) UsePlatformInterfaceGetter() bool {
-	return false
+	return true
+}
+
+type androidInterfaceJSON struct {
+	Index     int      `json:"index"`
+	MTU       int      `json:"mtu"`
+	Name      string   `json:"name"`
+	Flags     int      `json:"flags"`
+	Addresses []string `json:"addresses"`
+	DNS       []string `json:"dns"`
+	IsDefault bool     `json:"isDefault"`
+}
+
+func mapAndroidInterfaceFlags(mask int) net.Flags {
+	var f net.Flags
+	if mask&1 != 0 {
+		f |= net.FlagUp
+	}
+	if mask&2 != 0 {
+		f |= net.FlagBroadcast
+	}
+	if mask&4 != 0 {
+		f |= net.FlagLoopback
+	}
+	if mask&8 != 0 {
+		f |= net.FlagPointToPoint
+	}
+	if mask&16 != 0 {
+		f |= net.FlagMulticast
+	}
+	if mask&32 != 0 {
+		f |= net.FlagRunning
+	}
+	return f
+}
+
+func readAndroidInterfaces() ([]adapter.NetworkInterface, *control.Interface, error) {
+	if intfBox == nil {
+		return nil, nil, nil
+	}
+	raw := intfBox.NetworkInterfaces()
+	if raw == "" {
+		return nil, nil, nil
+	}
+	var items []androidInterfaceJSON
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil, nil, err
+	}
+	ifaces := make([]adapter.NetworkInterface, 0, len(items))
+	var defaultIface *control.Interface
+	var fallbackIface *control.Interface
+	for _, item := range items {
+		addrs := make([]netip.Prefix, 0, len(item.Addresses))
+		for _, cidr := range item.Addresses {
+			prefix, err := netip.ParsePrefix(cidr)
+			if err == nil {
+				addrs = append(addrs, prefix)
+			}
+		}
+		flags := mapAndroidInterfaceFlags(item.Flags)
+		ctrl := control.Interface{
+			Index:     item.Index,
+			MTU:       item.MTU,
+			Name:      item.Name,
+			Flags:     flags,
+			Addresses: addrs,
+		}
+		ifaces = append(ifaces, adapter.NetworkInterface{
+			Interface:  ctrl,
+			DNSServers: item.DNS,
+		})
+		if item.IsDefault && defaultIface == nil {
+			ctrlCopy := ctrl
+			defaultIface = &ctrlCopy
+		}
+		if fallbackIface == nil && flags&net.FlagUp != 0 && flags&net.FlagLoopback == 0 && len(addrs) > 0 {
+			ctrlCopy := ctrl
+			fallbackIface = &ctrlCopy
+		}
+	}
+	if defaultIface == nil {
+		defaultIface = fallbackIface
+	}
+	return ifaces, defaultIface, nil
 }
 
 func (w *boxPlatformInterfaceWrapper) Interfaces() ([]adapter.NetworkInterface, error) {
-	return nil, errors.New("wtf")
+	ifaces, _, err := readAndroidInterfaces()
+	return ifaces, err
 }
 
 func (w *boxPlatformInterfaceWrapper) IncludeAllNetworks() bool {

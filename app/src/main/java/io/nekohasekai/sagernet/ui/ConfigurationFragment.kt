@@ -84,6 +84,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.Protocols.getProtocolColor
+import moe.matsuri.nb4a.proxy.host.HostClientConfigSheet
 import moe.matsuri.nb4a.proxy.host.HostNodeConfig
 import moe.matsuri.nb4a.proxy.host.UpnpPortMapper
 import moe.matsuri.nb4a.ui.ConnectionTestNotification
@@ -1462,20 +1463,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                                 val spec = proxyEntity.configBean?.let { HostNodeConfig.parseSpec(it) }
                                 if (spec != null) {
                                     sheet.addAction(
-                                        label = getString(R.string.host_client_qr),
-                                        iconRes = R.drawable.ic_social_share
-                                    ) {
-                                        runOnIoDispatcher {
-                                            val hostIp = UpnpPortMapper.fetchPublicIp()
-                                                ?: HostNodeConfig.getDeviceLanIp()
-                                            val payload = HostNodeConfig.buildClientSharePayload(
-                                                spec, hostIp, currentName
-                                            )
-                                            onMainDispatcher { showCode(payload) }
-                                        }
-                                    }
-                                    sheet.addAction(
-                                        label = getString(R.string.host_copy_client),
+                                        label = getString(R.string.host_show_client_config),
                                         iconRes = R.drawable.ic_hardware_router
                                     ) {
                                         runOnIoDispatcher {
@@ -1484,7 +1472,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                                             val payload = HostNodeConfig.buildClientSharePayload(
                                                 spec, hostIp, currentName
                                             )
-                                            onMainDispatcher { export(payload) }
+                                            onMainDispatcher {
+                                                HostClientConfigSheet.show(
+                                                    requireContext(),
+                                                    currentName,
+                                                    HostNodeConfig.displayType(spec),
+                                                    payload
+                                                )
+                                            }
                                         }
                                     }
                                 }
