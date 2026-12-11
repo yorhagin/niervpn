@@ -65,6 +65,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
 
     private val locationAdapter = LocationAdapter()
     private var profiles: List<ProxyEntity> = emptyList()
+    private var allProfilesMap: Map<Long, ProxyEntity> = emptyMap()
     private var visibleProfiles: List<ProxyEntity> = emptyList()
     private var locationsExpanded = false
     private var geoJob: Job? = null
@@ -168,13 +169,16 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         runOnDefaultDispatcher {
             val groupId = DataStore.currentGroupId()
             val list = SagerDatabase.proxyDao.getByGroup(groupId)
-            val all = if (list.isNotEmpty()) list else SagerDatabase.proxyDao.getAll()
+            val allGlobal = SagerDatabase.proxyDao.getAll()
+            val all = if (list.isNotEmpty()) list else allGlobal
+            val lookupMap = allGlobal.associateBy { it.id }
             if (DataStore.selectedProxy == 0L && all.isNotEmpty()) {
                 DataStore.selectedProxy = all[0].id
             }
             onMainDispatcher {
                 if (_binding == null) return@onMainDispatcher
                 profiles = all
+                allProfilesMap = lookupMap
                 binding.emptyProfilesCard.isVisible = profiles.isEmpty()
                 binding.locationsList.isVisible = profiles.isNotEmpty()
                 if (profiles.size <= 1) {
@@ -229,8 +233,15 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             )
             b.selectedProfileName.text = selected.displayName()
             val parts = mutableListOf(selected.displayType())
+            val chainSummary = if (selected.type == ProxyEntity.TYPE_CHAIN) {
+                selected.chainRouteSummary(allProfilesMap)
+            } else {
+                null
+            }
             val validIp = loc?.ip?.takeIf { UpnpPortMapper.isValidIpv4(it) }
-            if (DataStore.alwaysShowAddress) {
+            if (!chainSummary.isNullOrBlank()) {
+                parts.add(chainSummary)
+            } else if (DataStore.alwaysShowAddress) {
                 parts.add(selected.displayAddress())
             } else if (validIp != null && loc?.connected == (DataStore.serviceState.connected && !isHost)) {
                 parts.add(validIp)
@@ -573,10 +584,15 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                 itemBinding.locationIcon.imageTintList = ColorStateList.valueOf(
                     ctx.getColorAttr(if (isHost) R.attr.colorPrimary else R.attr.primaryOrTextSecondary)
                 )
-                itemBinding.locationSubtitle.text = if (DataStore.alwaysShowAddress) {
-                    "${entity.displayType()} • ${entity.displayAddress()}"
+                val chainSummary = if (entity.type == ProxyEntity.TYPE_CHAIN) {
+                    entity.chainRouteSummary(allProfilesMap)
                 } else {
-                    entity.displayType()
+                    null
+                }
+                itemBinding.locationSubtitle.text = when {
+                    !chainSummary.isNullOrBlank() -> "${entity.displayType()} • $chainSummary"
+                    DataStore.alwaysShowAddress -> "${entity.displayType()} • ${entity.displayAddress()}"
+                    else -> entity.displayType()
                 }
                 itemBinding.locationSelected.isVisible = isSelected
                 if (entity.status == 1 && entity.ping > 0) {

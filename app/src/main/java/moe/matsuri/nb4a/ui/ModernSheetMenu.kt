@@ -3,6 +3,7 @@ package moe.matsuri.nb4a.ui
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -72,7 +73,11 @@ class ModernSheetMenu(private val context: Context, private val title: CharSeque
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = (12 * dp).toInt()
             }
-            setBackgroundColor(ColorUtils.setAlphaComponent(textPrimary, 60))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 2f * dp
+                setColor(ColorUtils.setAlphaComponent(textPrimary, 60))
+            }
         }
         root.addView(handle)
 
@@ -91,20 +96,36 @@ class ModernSheetMenu(private val context: Context, private val title: CharSeque
             orientation = LinearLayout.VERTICAL
         }
 
+        var prevWasAction = false
         for (entry in entries) {
             when (entry) {
                 is Entry.Header -> {
+                    if (prevWasAction) {
+                        val divider = View(context).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                (1 * dp).toInt().coerceAtLeast(1)
+                            ).apply {
+                                topMargin = (6 * dp).toInt()
+                                bottomMargin = (4 * dp).toInt()
+                            }
+                            setBackgroundColor(ColorUtils.setAlphaComponent(textPrimary, 24))
+                        }
+                        listContainer.addView(divider)
+                    }
                     val headerView = TextView(context).apply {
                         text = entry.title
-                        textSize = 12f
+                        textSize = 14f
                         setTypeface(typeface, Typeface.BOLD)
                         setTextColor(primaryColor)
-                        setPadding((20 * dp).toInt(), (12 * dp).toInt(), (20 * dp).toInt(), (6 * dp).toInt())
+                        setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (6 * dp).toInt())
                     }
                     listContainer.addView(headerView)
+                    prevWasAction = false
                 }
 
                 is Entry.Action -> {
+                    prevWasAction = true
                     val row = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL

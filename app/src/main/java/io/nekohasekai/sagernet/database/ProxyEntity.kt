@@ -205,9 +205,37 @@ data class ProxyEntity(
         TYPE_NEKO -> nekoBean!!.displayType()
         TYPE_CONFIG -> {
             val spec = configBean?.let { HostNodeConfig.parseSpec(it) }
-            if (spec != null) HostNodeConfig.displayType(spec) else configBean!!.displayType()
+            when {
+                spec != null -> HostNodeConfig.displayType(spec)
+                HostNodeConfig.isTailscalePeer(configBean) -> "Tailscale"
+                else -> configBean!!.displayType()
+            }
         }
         else -> "Undefined type $type"
+    }
+
+    fun isTailscalePeer(): Boolean = type == TYPE_CONFIG && HostNodeConfig.isTailscalePeer(configBean)
+
+    fun chainRouteSummary(cachedProfiles: Map<Long, ProxyEntity>? = null): String? {
+        if (type != TYPE_CHAIN) return null
+        val ids = chainBean?.proxies ?: return null
+        if (ids.isEmpty()) return null
+        val firstId = ids.first()
+        val lastId = ids.last()
+        var first = cachedProfiles?.get(firstId)
+        var last = cachedProfiles?.get(lastId)
+        if (first == null || (ids.size > 1 && last == null)) {
+            runCatching {
+                val missing = listOf(firstId, lastId).distinct()
+                val fetched = SagerDatabase.proxyDao.getEntities(missing).associateBy { it.id }
+                if (first == null) first = fetched[firstId]
+                if (last == null) last = fetched[lastId]
+            }
+        }
+        val firstName = first?.displayName()?.takeIf { it.isNotBlank() } ?: return null
+        if (ids.size == 1) return firstName
+        val lastName = last?.displayName()?.takeIf { it.isNotBlank() } ?: return firstName
+        return "$firstName → $lastName"
     }
 
     fun displayName() = requireBean().displayName()
@@ -215,6 +243,9 @@ data class ProxyEntity(
         if (type == TYPE_CONFIG) {
             val spec = configBean?.let { HostNodeConfig.parseSpec(it) }
             if (spec != null) return HostNodeConfig.displayAddress(spec)
+            if (HostNodeConfig.isTailscalePeer(configBean)) {
+                HostNodeConfig.extractTailscalePeerTarget(configBean)?.let { return it }
+            }
         }
         return requireBean().displayAddress()
     }

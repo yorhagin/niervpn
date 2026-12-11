@@ -9,6 +9,7 @@
         <item name="colorMaterial300">@android:color/system_accent1_600</item>
         <item name="android:windowBackground">@color/app_surface_background</item>
         <item name="colorSurface">@android:color/system_neutral1_900</item>
+        <item name="android:statusBarColor">@android:color/system_neutral1_900</item>
     </style>
 
     <style name="Theme.SagerNet.DynamicSecondary" parent="Theme.SagerNet">
@@ -20,6 +21,7 @@
         <item name="colorMaterial300">@android:color/system_accent2_600</item>
         <item name="android:windowBackground">@color/app_surface_background</item>
         <item name="colorSurface">@android:color/system_neutral2_900</item>
+        <item name="android:statusBarColor">@android:color/system_neutral2_900</item>
     </style>
 
     <style name="Theme.SagerNet.Dialog.DynamicPrimary" parent="Theme.SagerNet.Dialog">

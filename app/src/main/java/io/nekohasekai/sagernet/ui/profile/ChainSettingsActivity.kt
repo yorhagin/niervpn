@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.ui.profile
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.format.Formatter
 import android.view.View
@@ -56,12 +57,16 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
     lateinit var configurationList: RecyclerView
     lateinit var configurationAdapter: ProxiesAdapter
     lateinit var layoutManager: LinearLayoutManager
+    private lateinit var chainRouteBanner: LinearLayout
+    private lateinit var chainRouteSummary: TextView
 
     @SuppressLint("InlinedApi")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         supportActionBar!!.setTitle(R.string.chain_settings)
+        chainRouteBanner = findViewById(R.id.chain_route_banner)
+        chainRouteSummary = findViewById(R.id.chain_route_summary)
         configurationList = findViewById(R.id.configuration_list)
         layoutManager = FixedLinearLayoutManager(configurationList)
         configurationList.layoutManager = layoutManager
@@ -102,7 +107,32 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
                 configurationAdapter.remove(viewHolder.bindingAdapterPosition)
             }
 
+            override fun clearView(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+            ) {
+                super.clearView(recyclerView, viewHolder)
+                if (proxyList.isNotEmpty()) {
+                    configurationAdapter.notifyItemRangeChanged(1, proxyList.size)
+                }
+                updateChainSummary()
+            }
+
         }).attachToRecyclerView(configurationList)
+    }
+
+    private fun updateChainSummary() {
+        if (!::chainRouteBanner.isInitialized) return
+        if (proxyList.isEmpty()) {
+            chainRouteBanner.isVisible = false
+            return
+        }
+        chainRouteBanner.isVisible = true
+        chainRouteSummary.text = when (proxyList.size) {
+            1 -> "${proxyList.first().displayName()}  (${getString(R.string.chain_hop_first)})"
+            2 -> "${proxyList.first().displayName()} → ${proxyList.last().displayName()}"
+            else -> "${proxyList.first().displayName()} → ${proxyList.last().displayName()} • ${proxyList.size} hops"
+        }
     }
 
     override fun PreferenceFragmentCompat.viewCreated(view: View, savedInstanceState: Bundle?) {
@@ -131,6 +161,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
             }
             onMainDispatcher {
                 notifyDataSetChanged()
+                updateChainSummary()
             }
         }
 
@@ -140,12 +171,17 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
             proxyList[from - 1] = toMove
             notifyItemMoved(from, to)
             DataStore.dirty = true
+            updateChainSummary()
         }
 
         fun remove(index: Int) {
             proxyList.removeAt(index - 1)
             notifyItemRemoved(index)
+            if (proxyList.isNotEmpty()) {
+                notifyItemRangeChanged(1, proxyList.size)
+            }
             DataStore.dirty = true
+            updateChainSummary()
         }
 
         override fun getItemId(position: Int): Long {
@@ -168,7 +204,7 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
             if (holder is AddHolder) {
                 holder.bind()
             } else if (holder is ProfileHolder) {
-                holder.bind(proxyList[position - 1])
+                holder.bind(proxyList[position - 1], position - 1, proxyList.size)
             }
         }
 
@@ -231,6 +267,10 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
                             proxyList.add(profile)
                             configurationAdapter.notifyItemInserted(proxyList.size)
                         }
+                        if (proxyList.isNotEmpty()) {
+                            configurationAdapter.notifyItemRangeChanged(1, proxyList.size)
+                        }
+                        updateChainSummary()
                     }
                 }
             }
@@ -253,17 +293,38 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
     inner class ProfileHolder(binding: LayoutProfileBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
+        val profileRoleIcon = binding.profileRoleIcon
         val profileName = binding.profileName
         val profileType = binding.profileType
+        val profileStatus = binding.profileStatus
         val trafficText: TextView = binding.trafficText
         val editButton = binding.edit
         val shareLayout = binding.share
 
-        fun bind(proxyEntity: ProxyEntity) {
+        fun bind(proxyEntity: ProxyEntity, hopIndex: Int, totalCount: Int) {
+            val ctx = itemView.context
+            val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
+            val secondaryTextColor = ctx.getColorAttr(android.R.attr.textColorSecondary)
+
+            val isFirstOrLast = hopIndex == 0 || hopIndex == totalCount - 1
+            profileRoleIcon.setImageResource(
+                if (proxyEntity.isHostNode()) R.drawable.ic_hardware_router else R.drawable.baseline_public_24
+            )
+            profileRoleIcon.imageTintList = ColorStateList.valueOf(
+                if (isFirstOrLast) primaryColor else secondaryTextColor
+            )
 
             profileName.text = proxyEntity.displayName()
             profileType.text = proxyEntity.displayType()
             profileType.setTextColor(getProtocolColor(proxyEntity.type))
+
+            val roleLabel = when {
+                hopIndex == 0 -> getString(R.string.chain_hop_first)
+                hopIndex == totalCount - 1 -> getString(R.string.chain_hop_last)
+                else -> getString(R.string.chain_hop_middle)
+            }
+            profileStatus.text = "#${hopIndex + 1} • $roleLabel"
+            profileStatus.setTextColor(if (isFirstOrLast) primaryColor else secondaryTextColor)
 
             val rx = proxyEntity.rx
             val tx = proxyEntity.tx
@@ -271,10 +332,10 @@ class ChainSettingsActivity : ProfileSettingsActivity<ChainBean>(R.layout.layout
             val showTraffic = rx + tx != 0L
             trafficText.isVisible = showTraffic
             if (showTraffic) {
-                trafficText.text = itemView.context.getString(
+                trafficText.text = ctx.getString(
                     R.string.traffic,
-                    Formatter.formatFileSize(itemView.context, tx),
-                    Formatter.formatFileSize(itemView.context, rx)
+                    Formatter.formatFileSize(ctx, tx),
+                    Formatter.formatFileSize(ctx, rx)
                 )
             }
 

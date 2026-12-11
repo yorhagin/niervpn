@@ -26,8 +26,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.fragment.app.Fragment
 import androidx.preference.PreferenceDataStore
 import androidx.transition.TransitionManager
+import androidx.viewpager2.adapter.FragmentStateAdapter
+import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import io.nekohasekai.sagernet.BuildConfig
@@ -77,31 +80,52 @@ class MainActivity : ThemedActivity(),
         }
         ViewCompat.requestApplyInsets(binding.floatingNav)
 
+        binding.mainPager.adapter = MainPagerAdapter()
+        binding.mainPager.offscreenPageLimit = 2
+        binding.mainPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                val navId = navIdForPos(position)
+                val changed = selectedNavId != navId
+                selectedNavId = navId
+                if (!binding.fragmentHolder.isVisible) {
+                    binding.floatingNav.isVisible = true
+                    updateFloatingNavUI(navId, animate = changed)
+                }
+                if (position == 0) {
+                    findHomeFragment()?.refreshProfiles()
+                }
+            }
+        })
+
         binding.navItemHome.setOnClickListener { displayFragmentWithId(R.id.nav_home) }
         binding.navItemProfiles.setOnClickListener { displayFragmentWithId(R.id.nav_configuration) }
         binding.navItemSettings.setOnClickListener {
-            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
-            if (selectedNavId != R.id.nav_settings || current !is SettingsHubFragment) {
+            if (selectedNavId != R.id.nav_settings || binding.fragmentHolder.isVisible) {
                 displayFragmentWithId(R.id.nav_settings)
             }
         }
 
         if (savedInstanceState == null) {
-            displayFragmentWithId(R.id.nav_home)
+            selectedNavId = R.id.nav_home
+            binding.mainPager.setCurrentItem(0, false)
+            binding.floatingNav.isVisible = true
+            updateFloatingNavUI(R.id.nav_home, animate = false)
         } else {
             selectedNavId = savedInstanceState.getInt("selected_nav_id", R.id.nav_home)
-            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
-            binding.floatingNav.isVisible = !(current is ToolbarFragment && current.showBackButton)
+            val hasSubPage = supportFragmentManager.findFragmentById(R.id.fragment_holder) != null
+            binding.fragmentHolder.isVisible = hasSubPage
+            binding.floatingNav.isVisible = !hasSubPage
+            binding.mainPager.isUserInputEnabled = !hasSubPage
+            binding.mainPager.setCurrentItem(navPosForId(selectedNavId), false)
             updateFloatingNavUI(selectedNavId, animate = false)
         }
         onBackPressedDispatcher.addCallback {
-            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
             when {
-                current is ToolbarFragment && current.showBackButton -> {
+                binding.fragmentHolder.isVisible -> {
                     displayFragmentWithId(R.id.nav_settings)
                 }
 
-                current is HomeFragment -> {
+                binding.mainPager.currentItem == 0 -> {
                     moveTaskToBack(true)
                 }
 
@@ -254,29 +278,75 @@ class MainActivity : ThemedActivity(),
             .show()
     }
 
+    private fun navPosForId(@IdRes id: Int): Int = when (id) {
+        R.id.nav_configuration -> 1
+        R.id.nav_settings -> 2
+        else -> 0
+    }
+
+    private fun navIdForPos(pos: Int): Int = when (pos) {
+        1 -> R.id.nav_configuration
+        2 -> R.id.nav_settings
+        else -> R.id.nav_home
+    }
+
+    private fun findHomeFragment(): HomeFragment? {
+        return supportFragmentManager.findFragmentByTag("f0") as? HomeFragment
+    }
+
+    private inner class MainPagerAdapter : FragmentStateAdapter(this) {
+        override fun getItemCount(): Int = 3
+
+        override fun createFragment(position: Int): Fragment = when (position) {
+            1 -> ConfigurationFragment()
+            2 -> SettingsHubFragment()
+            else -> HomeFragment()
+        }
+    }
+
     @SuppressLint("CommitTransaction")
     fun displayFragment(fragment: ToolbarFragment) {
+        binding.fragmentHolder.isVisible = true
+        binding.floatingNav.isVisible = false
+        binding.mainPager.isUserInputEnabled = false
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_holder, fragment)
             .commitAllowingStateLoss()
     }
 
+    private fun closeSettingsSubPage() {
+        val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+        if (current != null) {
+            supportFragmentManager.beginTransaction()
+                .remove(current)
+                .commitAllowingStateLoss()
+        }
+        binding.fragmentHolder.isVisible = false
+        binding.mainPager.isUserInputEnabled = true
+        binding.floatingNav.isVisible = true
+    }
+
     fun openSettingsSubPage(fragment: ToolbarFragment) {
-        displayFragment(fragment)
-        binding.floatingNav.isVisible = false
         selectedNavId = R.id.nav_settings
+        if (binding.mainPager.currentItem != 2) {
+            binding.mainPager.setCurrentItem(2, false)
+        }
+        displayFragment(fragment)
     }
 
     fun displayFragmentWithId(@IdRes id: Int): Boolean {
-        when (id) {
-            R.id.nav_home -> displayFragment(HomeFragment())
-            R.id.nav_configuration -> displayFragment(ConfigurationFragment())
-            R.id.nav_settings -> displayFragment(SettingsHubFragment())
+        val targetPos = when (id) {
+            R.id.nav_home -> 0
+            R.id.nav_configuration -> 1
+            R.id.nav_settings -> 2
             else -> return false
         }
+        closeSettingsSubPage()
         val changed = selectedNavId != id
         selectedNavId = id
-        binding.floatingNav.isVisible = true
+        if (binding.mainPager.currentItem != targetPos) {
+            binding.mainPager.setCurrentItem(targetPos, true)
+        }
         updateFloatingNavUI(id, animate = changed)
         return true
     }
@@ -336,9 +406,7 @@ class MainActivity : ThemedActivity(),
     ) {
         DataStore.serviceState = state
 
-        (supportFragmentManager.findFragmentById(R.id.fragment_holder) as? HomeFragment)?.updateState(
-            state
-        )
+        findHomeFragment()?.updateState(state)
         if (msg != null) snackbar(getString(R.string.vpn_error, msg)).show()
     }
 
@@ -376,9 +444,7 @@ class MainActivity : ThemedActivity(),
     // may NOT called when app is in background
     // ONLY do UI update here, write DB in bg process
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {
-        (supportFragmentManager.findFragmentById(R.id.fragment_holder) as? HomeFragment)?.updateSpeed(
-            stats
-        )
+        findHomeFragment()?.updateSpeed(stats)
     }
 
     override fun cbTrafficUpdate(data: TrafficData) {
@@ -434,8 +500,11 @@ class MainActivity : ThemedActivity(),
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (super.onKeyDown(keyCode, event)) return true
 
-        val fragment =
+        val fragment = if (binding.fragmentHolder.isVisible) {
             supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
+        } else {
+            supportFragmentManager.findFragmentByTag("f${binding.mainPager.currentItem}") as? ToolbarFragment
+        }
         return fragment != null && fragment.onKeyDown(keyCode, event)
     }
 

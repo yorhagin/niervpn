@@ -6,4 +6,5 @@
     <color name="app_surface_background">#101211</color>
     <color name="app_card_surface">#181A19</color>
     <color name="app_card_stroke">#1AFFFFFF</color>
+    <bool name="is_light_theme">false</bool>
 </resources>

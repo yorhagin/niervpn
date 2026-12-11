@@ -111,6 +111,82 @@ object HostNodeConfig {
         }.getOrNull()
     }
 
+    fun isTailscalePeer(bean: ConfigBean?): Boolean {
+        if (bean == null || isHostNode(bean)) return false
+        return runCatching {
+            val root = JSONObject(bean.config)
+            val endpoints = root.optJSONArray("endpoints") ?: return@runCatching false
+            for (i in 0 until endpoints.length()) {
+                val ep = endpoints.optJSONObject(i) ?: continue
+                if (ep.optString("type") == PROTO_TAILSCALE && !ep.optBoolean("advertise_exit_node", false)) {
+                    return@runCatching true
+                }
+            }
+            false
+        }.getOrDefault(false)
+    }
+
+    fun extractTailscalePeerTarget(bean: ConfigBean?): String? {
+        if (bean == null) return null
+        return runCatching {
+            val root = JSONObject(bean.config)
+            val outbounds = root.optJSONArray("outbounds")
+            if (outbounds != null) {
+                for (i in 0 until outbounds.length()) {
+                    val ob = outbounds.optJSONObject(i) ?: continue
+                    if (ob.optString("type") == "socks" && ob.optString("detour") == "ts-mesh") {
+                        val srv = ob.optString("server").trim()
+                        if (srv.isNotBlank()) return@runCatching srv
+                    }
+                }
+            }
+            val endpoints = root.optJSONArray("endpoints")
+            if (endpoints != null) {
+                for (i in 0 until endpoints.length()) {
+                    val ep = endpoints.optJSONObject(i) ?: continue
+                    if (ep.optString("type") == PROTO_TAILSCALE) {
+                        val exit = ep.optString("exit_node").trim()
+                        if (exit.isNotBlank()) return@runCatching exit
+                        val host = ep.optString("hostname").trim()
+                        if (host.isNotBlank()) return@runCatching host
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    fun buildTailscalePeerQrUri(bean: ConfigBean?, profileName: String): String? {
+        if (bean == null || !isTailscalePeer(bean)) return null
+        return runCatching {
+            val root = JSONObject(bean.config)
+            val endpoints = root.optJSONArray("endpoints") ?: return@runCatching null
+            var tsEp: JSONObject? = null
+            for (i in 0 until endpoints.length()) {
+                val ep = endpoints.optJSONObject(i) ?: continue
+                if (ep.optString("type") == PROTO_TAILSCALE) {
+                    tsEp = ep
+                    break
+                }
+            }
+            if (tsEp == null) return@runCatching null
+            val target = extractTailscalePeerTarget(bean)?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val auth = tsEp.optString("auth_key").trim()
+            val ctrl = tsEp.optString("control_url").trim()
+            val cleanName = profileName.trim().ifBlank { "Tailscale ($target)" }
+            Uri.Builder()
+                .scheme("nier-ts")
+                .authority(target)
+                .apply {
+                    if (auth.isNotBlank()) appendQueryParameter("auth", auth)
+                    if (ctrl.isNotBlank()) appendQueryParameter("ctrl", ctrl)
+                    if (cleanName.isNotBlank()) appendQueryParameter("name", cleanName)
+                }
+                .build()
+                .toString()
+        }.getOrNull()
+    }
+
     fun toMetaJson(spec: HostNodeSpec): String {
         return JSONObject().apply {
             put("hostNode", true)

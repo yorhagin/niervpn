@@ -669,4 +669,17 @@
     <string name="more_options">More Options</string>
     <string name="share_profile">Share Profile</string>
     <string name="copy_node_info">Copy Node Connection Info</string>
+    <string name="test_servers">Test Servers</string>
+    <string name="category_private">Private</string>
+    <string name="category_public">Public</string>
+    <string name="category_hosting">Hosting</string>
+    <string name="share_export_file">Save File</string>
+    <string name="share_copy">Copy</string>
+    <string name="share_format_link">Link</string>
+    <string name="share_format_neko">SN Link</string>
+    <string name="share_format_json">JSON</string>
+    <string name="chain_hop_first">First (Entry)</string>
+    <string name="chain_hop_last">Last (Exit)</string>
+    <string name="chain_hop_middle">Hop</string>
+    <string name="chain_order_hint">Traffic flows top to bottom (First → Last)</string>
 </resources>
