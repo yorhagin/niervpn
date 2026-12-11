@@ -98,8 +98,8 @@ class AboutFragment : ToolbarFragment(R.layout.layout_about) {
     private fun updateBatteryRow() {
         val b = _binding ?: return
         val needsPrompt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
-            !pm.isIgnoringBatteryOptimizations(app.packageName)
+            val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm != null && !pm.isIgnoringBatteryOptimizations(app.packageName)
         } else {
             false
         }
