@@ -1,39 +1,28 @@
-/*
- * Copyright (C) 2020 The Android Open Source Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *      http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package moe.matsuri.nb4a.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.util.AttributeSet
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Spinner
-import androidx.core.content.ContextCompat
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import androidx.preference.DropDownPreference
 import androidx.preference.PreferenceViewHolder
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.ktx.getColorAttr
 
 /**
- * Bend [DropDownPreference] to support
- * [Simple Menus](https://material.google.com/components/menus.html#menus-behavior).
+ * Modern Material BottomSheet-backed dropdown preference replacing legacy Spinner popups.
  */
-
-
 open class SimpleMenuPreference
 @JvmOverloads constructor(
     context: Context?,
@@ -42,45 +31,109 @@ open class SimpleMenuPreference
     defStyleRes: Int = 0
 ) : DropDownPreference(context!!, attrs, defStyleAttr, defStyleRes) {
 
-    private lateinit var mAdapter: SimpleMenuAdapter
-
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
-        val mSpinner = holder.itemView.findViewById<Spinner>(R.id.spinner)
-        mSpinner.layoutParams.width = ViewGroup.LayoutParams.WRAP_CONTENT
+        holder.itemView.findViewById<Spinner>(R.id.spinner)?.visibility = View.GONE
     }
 
-    override fun createAdapter(): ArrayAdapter<CharSequence?> {
-        mAdapter = SimpleMenuAdapter(getContext(), R.layout.simple_menu_dropdown_item)
-        return mAdapter
-    }
+    override fun onClick() {
+        val entriesList = entries ?: return
+        val valuesList = entryValues ?: return
+        if (entriesList.isEmpty() || valuesList.isEmpty()) return
 
-    override fun setValue(value: String?) {
-        super.setValue(value)
-        if (::mAdapter.isInitialized) {
-            mAdapter.currentPosition = entryValues.indexOf(value)
-            mAdapter.notifyDataSetChanged()
+        val ctx = context
+        val dp = ctx.resources.displayMetrics.density
+        val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
+        val textPrimary = ctx.getColorAttr(android.R.attr.textColorPrimary)
+        val selectedBg = ColorUtils.setAlphaComponent(primaryColor, 26)
+        val selectableBg = TypedValue().also {
+            ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
+        }.resourceId
+
+        val dialog = BottomSheetDialog(ctx)
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, (12 * dp).toInt(), 0, (16 * dp).toInt())
         }
-    }
 
-    private class SimpleMenuAdapter(context: Context, resource: Int) :
-        ArrayAdapter<CharSequence?>(context, resource) {
-
-        var currentPosition = -1
-
-        override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view: View = super.getDropDownView(position, convertView, parent)
-            if (position == currentPosition) {
-                view.setBackgroundColor(context.getColorAttr(R.attr.colorMaterial100))
-            } else {
-                view.setBackgroundColor(
-                    ContextCompat.getColor(
-                        context,
-                        R.color.preference_simple_menu_background
-                    )
-                )
+        val handle = View(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams((36 * dp).toInt(), (4 * dp).toInt()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = (12 * dp).toInt()
             }
-            return view
+            setBackgroundColor(ColorUtils.setAlphaComponent(textPrimary, 60))
         }
+        root.addView(handle)
+
+        if (!title.isNullOrBlank()) {
+            val titleView = TextView(ctx).apply {
+                text = title
+                textSize = 17f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(textPrimary)
+                setPadding((20 * dp).toInt(), (4 * dp).toInt(), (20 * dp).toInt(), (12 * dp).toInt())
+            }
+            root.addView(titleView)
+        }
+
+        val listContainer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val currentIndex = findIndexOfValue(value)
+        for (i in entriesList.indices) {
+            val entryText = entriesList[i]?.toString().orEmpty()
+            val entryVal = valuesList.getOrNull(i)?.toString() ?: continue
+            val isSelected = i == currentIndex
+
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                setPadding((20 * dp).toInt(), (14 * dp).toInt(), (20 * dp).toInt(), (14 * dp).toInt())
+                if (isSelected) {
+                    setBackgroundColor(selectedBg)
+                } else {
+                    setBackgroundResource(selectableBg)
+                }
+                setOnClickListener {
+                    if (callChangeListener(entryVal)) {
+                        value = entryVal
+                    }
+                    dialog.dismiss()
+                }
+            }
+
+            val label = TextView(ctx).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                text = entryText
+                textSize = 15f
+                setTextColor(if (isSelected) primaryColor else textPrimary)
+                if (isSelected) setTypeface(typeface, Typeface.BOLD)
+            }
+            row.addView(label)
+
+            if (isSelected) {
+                val check = ImageView(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams((20 * dp).toInt(), (20 * dp).toInt())
+                    setImageResource(R.drawable.ic_action_done)
+                    imageTintList = ColorStateList.valueOf(primaryColor)
+                }
+                row.addView(check)
+            }
+
+            listContainer.addView(row)
+        }
+
+        val scroll = ScrollView(ctx).apply {
+            addView(listContainer)
+        }
+        root.addView(scroll)
+
+        dialog.setContentView(root)
+        dialog.show()
     }
 }

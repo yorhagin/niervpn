@@ -203,7 +203,8 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         val loc = lastLocation
         if (selected != null) {
             b.selectedProfileName.text = selected.displayName()
-            val parts = mutableListOf(selected.displayType())
+            val role = if (selected.isHostNode()) getString(R.string.role_host) else getString(R.string.role_connect)
+            val parts = mutableListOf(role, selected.displayType())
             if (DataStore.alwaysShowAddress) {
                 parts.add(selected.displayAddress())
             } else if (loc != null && loc.ip.isNotBlank() && loc.connected == DataStore.serviceState.connected) {
@@ -466,10 +467,11 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             fun bind(entity: ProxyEntity) {
                 val isSelected = entity.id == DataStore.selectedProxy
                 itemBinding.locationName.text = entity.displayName()
+                val role = if (entity.isHostNode()) getString(R.string.role_host) else getString(R.string.role_connect)
                 itemBinding.locationSubtitle.text = if (DataStore.alwaysShowAddress) {
-                    "${entity.displayType()} • ${entity.displayAddress()}"
+                    "$role • ${entity.displayType()} • ${entity.displayAddress()}"
                 } else {
-                    entity.displayType()
+                    "$role • ${entity.displayType()}"
                 }
                 itemBinding.locationSelected.isVisible = isSelected
                 if (entity.status == 1 && entity.ping > 0) {

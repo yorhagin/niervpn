@@ -5,7 +5,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
-import android.provider.OpenableColumns
 import android.text.SpannableStringBuilder
 import android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
 import android.text.format.Formatter
@@ -18,8 +17,8 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.SearchView
 import androidx.appcompat.widget.Toolbar
 import androidx.core.net.toUri
@@ -52,12 +51,9 @@ import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.database.preference.OnPreferenceDataStoreChangeListener
 import io.nekohasekai.sagernet.databinding.LayoutProfileListBinding
 import io.nekohasekai.sagernet.databinding.LayoutProgressListBinding
-import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.toUniversalLink
-import io.nekohasekai.sagernet.group.RawUpdater
 import io.nekohasekai.sagernet.ktx.FixedLinearLayoutManager
 import io.nekohasekai.sagernet.ktx.Logs
-import io.nekohasekai.sagernet.ktx.SubscriptionFoundException
 import io.nekohasekai.sagernet.ktx.alert
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.dp2px
@@ -67,7 +63,6 @@ import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.ktx.onMainDispatcher
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
-import io.nekohasekai.sagernet.ktx.runOnLifecycleDispatcher
 import io.nekohasekai.sagernet.ktx.runOnMainDispatcher
 import io.nekohasekai.sagernet.ktx.scrollTo
 import io.nekohasekai.sagernet.ktx.showAllowingStateLoss
@@ -75,19 +70,6 @@ import io.nekohasekai.sagernet.ktx.snackbar
 import io.nekohasekai.sagernet.ktx.startFilesForResult
 import io.nekohasekai.sagernet.ktx.tryToShow
 import io.nekohasekai.sagernet.plugin.PluginManager
-import io.nekohasekai.sagernet.ui.profile.ChainSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.HttpSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.HysteriaSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.MieruSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.NaiveSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.SSHSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.ShadowsocksSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.SocksSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.TrojanGoSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.TrojanSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.TuicSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.VMessSettingsActivity
-import io.nekohasekai.sagernet.ui.profile.WireGuardSettingsActivity
 import io.nekohasekai.sagernet.widget.QRCodeDialog
 import io.nekohasekai.sagernet.widget.UndoSnackbarManager
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -100,23 +82,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.Protocols.getProtocolColor
-import moe.matsuri.nb4a.proxy.anytls.AnyTLSSettingsActivity
-import moe.matsuri.nb4a.proxy.config.ConfigSettingActivity
-import moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSSettingsActivity
+import moe.matsuri.nb4a.proxy.host.HostNodeConfig
 import moe.matsuri.nb4a.ui.ConnectionTestNotification
-import okhttp3.internal.closeQuietly
+import moe.matsuri.nb4a.ui.ModernSheetMenu
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.ZipInputStream
 
 class ConfigurationFragment @JvmOverloads constructor(
     val select: Boolean = false, val selectedItem: ProxyEntity? = null, val titleRes: Int = 0
 ) : ToolbarFragment(R.layout.layout_group_list),
-    PopupMenu.OnMenuItemClickListener,
     Toolbar.OnMenuItemClickListener,
     SearchView.OnQueryTextListener,
     OnPreferenceDataStoreChangeListener {
@@ -279,310 +257,180 @@ class ConfigurationFragment @JvmOverloads constructor(
         return super.onKeyDown(ketCode, event)
     }
 
-    private val importFile =
-        registerForActivityResult(ActivityResultContracts.GetContent()) { file ->
-            if (file != null) runOnDefaultDispatcher {
-                try {
-                    val fileName =
-                        requireContext().contentResolver.query(file, null, null, null, null)
-                            ?.use { cursor ->
-                                cursor.moveToFirst()
-                                cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)
-                                    .let(cursor::getString)
-                            }
-                    val proxies = mutableListOf<AbstractBean>()
-                    if (fileName != null && fileName.endsWith(".zip")) {
-                        // try parse wireguard zip
-                        val zip =
-                            ZipInputStream(requireContext().contentResolver.openInputStream(file)!!)
-                        while (true) {
-                            val entry = zip.nextEntry ?: break
-                            if (entry.isDirectory) continue
-                            val fileText = zip.bufferedReader().readText()
-                            RawUpdater.parseRaw(fileText, entry.name)
-                                ?.let { pl -> proxies.addAll(pl) }
-                            zip.closeEntry()
-                        }
-                        zip.closeQuietly()
-                    } else {
-                        val fileText =
-                            requireContext().contentResolver.openInputStream(file)!!.use {
-                                it.bufferedReader().readText()
-                            }
-                        RawUpdater.parseRaw(fileText, fileName ?: "")
-                            ?.let { pl -> proxies.addAll(pl) }
-                    }
-                    if (proxies.isEmpty()) onMainDispatcher {
-                        snackbar(getString(R.string.no_proxies_found_in_file)).show()
-                    } else import(proxies)
-                } catch (_: SubscriptionFoundException) {
-                    onMainDispatcher {
-                        snackbar(getString(R.string.no_proxies_found_in_file)).show()
-                    }
-                } catch (e: Exception) {
-                    Logs.w(e)
-                    onMainDispatcher {
-                        snackbar(e.readableMessage).show()
-                    }
-                }
-            }
-        }
-
-    suspend fun import(proxies: List<AbstractBean>) {
-        val targetId = DataStore.selectedGroupForImport()
-        for (proxy in proxies) {
-            ProfileManager.createProfile(targetId, proxy)
-        }
-        onMainDispatcher {
-            DataStore.editingGroup = targetId
-            snackbar(
-                requireContext().resources.getQuantityString(
-                    R.plurals.added, proxies.size, proxies.size
-                )
-            ).show()
-        }
-
-    }
-
     override fun onMenuItemClick(item: MenuItem): Boolean {
         when (item.itemId) {
-            R.id.action_scan_qr_code -> {
-                startActivity(Intent(context, ScannerActivity::class.java))
+            R.id.action_add -> {
+                startActivity(Intent(requireActivity(), AddProfileActivity::class.java))
             }
 
-            R.id.action_import_clipboard -> {
-                val text = SagerNet.getClipboardText()
-                if (text.isBlank()) {
-                    snackbar(getString(R.string.clipboard_empty)).show()
-                } else runOnDefaultDispatcher {
-                    try {
-                        val proxies = RawUpdater.parseRaw(text)
-                        if (proxies.isNullOrEmpty()) onMainDispatcher {
-                            snackbar(getString(R.string.no_proxies_found_in_clipboard)).show()
-                        } else import(proxies)
-                    } catch (_: SubscriptionFoundException) {
-                        onMainDispatcher {
-                            snackbar(getString(R.string.no_proxies_found_in_clipboard)).show()
-                        }
-                    } catch (e: Exception) {
-                        Logs.w(e)
-
-                        onMainDispatcher {
-                            snackbar(e.readableMessage).show()
-                        }
-                    }
-                }
-            }
-
-            R.id.action_import_file -> {
-                startFilesForResult(importFile, "*/*")
-            }
-
-            R.id.action_new_socks -> {
-                startActivity(Intent(requireActivity(), SocksSettingsActivity::class.java))
-            }
-
-            R.id.action_new_http -> {
-                startActivity(Intent(requireActivity(), HttpSettingsActivity::class.java))
-            }
-
-            R.id.action_new_ss -> {
-                startActivity(Intent(requireActivity(), ShadowsocksSettingsActivity::class.java))
-            }
-
-            R.id.action_new_vmess -> {
-                startActivity(Intent(requireActivity(), VMessSettingsActivity::class.java))
-            }
-
-            R.id.action_new_vless -> {
-                startActivity(Intent(requireActivity(), VMessSettingsActivity::class.java).apply {
-                    putExtra("vless", true)
-                })
-            }
-
-            R.id.action_new_trojan -> {
-                startActivity(Intent(requireActivity(), TrojanSettingsActivity::class.java))
-            }
-
-            R.id.action_new_trojan_go -> {
-                startActivity(Intent(requireActivity(), TrojanGoSettingsActivity::class.java))
-            }
-
-            R.id.action_new_mieru -> {
-                startActivity(Intent(requireActivity(), MieruSettingsActivity::class.java))
-            }
-
-            R.id.action_new_naive -> {
-                startActivity(Intent(requireActivity(), NaiveSettingsActivity::class.java))
-            }
-
-            R.id.action_new_hysteria -> {
-                startActivity(Intent(requireActivity(), HysteriaSettingsActivity::class.java))
-            }
-
-            R.id.action_new_tuic -> {
-                startActivity(Intent(requireActivity(), TuicSettingsActivity::class.java))
-            }
-
-            R.id.action_new_ssh -> {
-                startActivity(Intent(requireActivity(), SSHSettingsActivity::class.java))
-            }
-
-            R.id.action_new_wg -> {
-                startActivity(Intent(requireActivity(), WireGuardSettingsActivity::class.java))
-            }
-
-            R.id.action_new_shadowtls -> {
-                startActivity(Intent(requireActivity(), ShadowTLSSettingsActivity::class.java))
-            }
-
-            R.id.action_new_anytls -> {
-                startActivity(Intent(requireActivity(), AnyTLSSettingsActivity::class.java))
-            }
-
-            R.id.action_new_config -> {
-                startActivity(Intent(requireActivity(), ConfigSettingActivity::class.java))
-            }
-
-            R.id.action_new_chain -> {
-                startActivity(Intent(requireActivity(), ChainSettingsActivity::class.java))
-            }
-
-            R.id.action_clear_traffic_statistics -> {
-                runOnDefaultDispatcher {
-                    val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
-                    val toClear = mutableListOf<ProxyEntity>()
-                    if (profiles.isNotEmpty()) for (profile in profiles) {
-                        if (profile.tx != 0L || profile.rx != 0L) {
-                            profile.tx = 0
-                            profile.rx = 0
-                            toClear.add(profile)
-                        }
-                    }
-                    if (toClear.isNotEmpty()) {
-                        ProfileManager.updateProfile(toClear)
-                    }
-                }
-            }
-
-            R.id.action_connection_test_clear_results -> {
-                runOnDefaultDispatcher {
-                    val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
-                    val toClear = mutableListOf<ProxyEntity>()
-                    if (profiles.isNotEmpty()) for (profile in profiles) {
-                        if (profile.status != 0) {
-                            profile.status = 0
-                            profile.ping = 0
-                            profile.error = null
-                            toClear.add(profile)
-                        }
-                    }
-                    if (toClear.isNotEmpty()) {
-                        ProfileManager.updateProfile(toClear)
-                    }
-                }
-            }
-
-            R.id.action_connection_test_delete_unavailable -> {
-                runOnDefaultDispatcher {
-                    val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
-                    val toClear = mutableListOf<ProxyEntity>()
-                    if (profiles.isNotEmpty()) for (profile in profiles) {
-                        if (profile.status != 0 && profile.status != 1) {
-                            toClear.add(profile)
-                        }
-                    }
-                    if (toClear.isNotEmpty()) {
-                        onMainDispatcher {
-                            MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.confirm)
-                                .setMessage(R.string.delete_confirm_prompt)
-                                .setPositiveButton(R.string.yes) { _, _ ->
-                                    for (profile in toClear) {
-                                        adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
-                                            val index = configurationIdList.indexOf(profile.id)
-                                            if (index >= 0) {
-                                                configurationIdList.removeAt(index)
-                                                configurationList.remove(profile.id)
-                                                notifyItemRemoved(index)
-                                            }
-                                        }
-                                    }
-                                    runOnDefaultDispatcher {
-                                        for (profile in toClear) {
-                                            ProfileManager.deleteProfile2(
-                                                profile.groupId, profile.id
-                                            )
-                                        }
-                                    }
-                                }
-                                .setNegativeButton(R.string.no, null)
-                                .show()
-                        }
-                    }
-                }
-            }
-
-            R.id.action_remove_duplicate -> {
-                runOnDefaultDispatcher {
-                    val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
-                    val toClear = mutableListOf<ProxyEntity>()
-                    val uniqueProxies = LinkedHashSet<Protocols.Deduplication>()
-                    for (pf in profiles) {
-                        val proxy = Protocols.Deduplication(pf.requireBean(), pf.displayType())
-                        if (!uniqueProxies.add(proxy)) {
-                            toClear += pf
-                        }
-                    }
-                    if (toClear.isNotEmpty()) {
-                        onMainDispatcher {
-                            MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.confirm)
-                                .setMessage(
-                                    getString(R.string.delete_confirm_prompt) + "\n" +
-                                            toClear.mapIndexedNotNull { index, proxyEntity ->
-                                                if (index < 20) {
-                                                    proxyEntity.displayName()
-                                                } else if (index == 20) {
-                                                    "......"
-                                                } else {
-                                                    null
-                                                }
-                                            }.joinToString("\n")
-                                )
-                                .setPositiveButton(R.string.yes) { _, _ ->
-                                    for (profile in toClear) {
-                                        adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
-                                            val index = configurationIdList.indexOf(profile.id)
-                                            if (index >= 0) {
-                                                configurationIdList.removeAt(index)
-                                                configurationList.remove(profile.id)
-                                                notifyItemRemoved(index)
-                                            }
-                                        }
-                                    }
-                                    runOnDefaultDispatcher {
-                                        for (profile in toClear) {
-                                            ProfileManager.deleteProfile2(
-                                                profile.groupId, profile.id
-                                            )
-                                        }
-                                    }
-                                }
-                                .setNegativeButton(R.string.no, null)
-                                .show()
-                        }
-                    }
-                }
-            }
-
-            R.id.action_connection_tcp_ping -> {
-                pingTest(false)
-            }
-
-            R.id.action_connection_url_test -> {
-                urlTest()
+            R.id.action_misc -> {
+                showMoreOptionsSheet()
             }
         }
         return true
+    }
+
+    private fun showMoreOptionsSheet() {
+        val ctx = context ?: return
+        val group = DataStore.currentGroup()
+        val sheet = ModernSheetMenu(ctx, getString(R.string.more_options))
+
+        sheet.addHeader(getString(R.string.group_order))
+        fun setOrder(order: Int) {
+            if (group.order == order) return
+            runOnDefaultDispatcher {
+                group.order = order
+                GroupManager.updateGroup(group)
+            }
+        }
+        sheet.addAction(
+            label = getString(R.string.group_order_origin),
+            checked = group.order == GroupOrder.ORIGIN
+        ) { setOrder(GroupOrder.ORIGIN) }
+        sheet.addAction(
+            label = getString(R.string.group_order_by_name),
+            checked = group.order == GroupOrder.BY_NAME
+        ) { setOrder(GroupOrder.BY_NAME) }
+        sheet.addAction(
+            label = getString(R.string.group_order_by_delay),
+            checked = group.order == GroupOrder.BY_DELAY
+        ) { setOrder(GroupOrder.BY_DELAY) }
+
+        sheet.addHeader(getString(R.string.menu_profiles))
+        sheet.addAction(getString(R.string.connection_test_tcp_ping)) { pingTest(false) }
+        sheet.addAction(getString(R.string.connection_test_url_test)) { urlTest() }
+        sheet.addAction(getString(R.string.connection_test_clear_results)) { clearTestResults() }
+        sheet.addAction(getString(R.string.connection_test_delete_unavailable)) { deleteUnavailableProfiles() }
+        sheet.addAction(getString(R.string.remove_duplicate)) { removeDuplicateProfiles() }
+        sheet.addAction(getString(R.string.clear_traffic_statistics)) { clearTrafficStats() }
+
+        sheet.show()
+    }
+
+    private fun clearTrafficStats() {
+        runOnDefaultDispatcher {
+            val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
+            val toClear = mutableListOf<ProxyEntity>()
+            if (profiles.isNotEmpty()) for (profile in profiles) {
+                if (profile.tx != 0L || profile.rx != 0L) {
+                    profile.tx = 0
+                    profile.rx = 0
+                    toClear.add(profile)
+                }
+            }
+            if (toClear.isNotEmpty()) {
+                ProfileManager.updateProfile(toClear)
+            }
+        }
+    }
+
+    private fun clearTestResults() {
+        runOnDefaultDispatcher {
+            val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
+            val toClear = mutableListOf<ProxyEntity>()
+            if (profiles.isNotEmpty()) for (profile in profiles) {
+                if (profile.status != 0) {
+                    profile.status = 0
+                    profile.ping = 0
+                    profile.error = null
+                    toClear.add(profile)
+                }
+            }
+            if (toClear.isNotEmpty()) {
+                ProfileManager.updateProfile(toClear)
+            }
+        }
+    }
+
+    private fun deleteUnavailableProfiles() {
+        runOnDefaultDispatcher {
+            val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
+            val toClear = mutableListOf<ProxyEntity>()
+            if (profiles.isNotEmpty()) for (profile in profiles) {
+                if (profile.status != 0 && profile.status != 1) {
+                    toClear.add(profile)
+                }
+            }
+            if (toClear.isNotEmpty()) {
+                onMainDispatcher {
+                    MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.confirm)
+                        .setMessage(R.string.delete_confirm_prompt)
+                        .setPositiveButton(R.string.yes) { _, _ ->
+                            for (profile in toClear) {
+                                adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
+                                    val index = configurationIdList.indexOf(profile.id)
+                                    if (index >= 0) {
+                                        configurationIdList.removeAt(index)
+                                        configurationList.remove(profile.id)
+                                        notifyItemRemoved(index)
+                                    }
+                                }
+                            }
+                            runOnDefaultDispatcher {
+                                for (profile in toClear) {
+                                    ProfileManager.deleteProfile2(
+                                        profile.groupId, profile.id
+                                    )
+                                }
+                            }
+                        }
+                        .setNegativeButton(R.string.no, null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun removeDuplicateProfiles() {
+        runOnDefaultDispatcher {
+            val profiles = SagerDatabase.proxyDao.getByGroup(DataStore.currentGroupId())
+            val toClear = mutableListOf<ProxyEntity>()
+            val uniqueProxies = LinkedHashSet<Protocols.Deduplication>()
+            for (pf in profiles) {
+                val proxy = Protocols.Deduplication(pf.requireBean(), pf.displayType())
+                if (!uniqueProxies.add(proxy)) {
+                    toClear += pf
+                }
+            }
+            if (toClear.isNotEmpty()) {
+                onMainDispatcher {
+                    MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.confirm)
+                        .setMessage(
+                            getString(R.string.delete_confirm_prompt) + "\n" +
+                                    toClear.mapIndexedNotNull { index, proxyEntity ->
+                                        if (index < 20) {
+                                            proxyEntity.displayName()
+                                        } else if (index == 20) {
+                                            "......"
+                                        } else {
+                                            null
+                                        }
+                                    }.joinToString("\n")
+                        )
+                        .setPositiveButton(R.string.yes) { _, _ ->
+                            for (profile in toClear) {
+                                adapter.groupFragments[DataStore.selectedGroup]?.adapter?.apply {
+                                    val index = configurationIdList.indexOf(profile.id)
+                                    if (index >= 0) {
+                                        configurationIdList.removeAt(index)
+                                        configurationList.remove(profile.id)
+                                        notifyItemRemoved(index)
+                                    }
+                                }
+                            }
+                            runOnDefaultDispatcher {
+                                for (profile in toClear) {
+                                    ProfileManager.deleteProfile2(
+                                        profile.groupId, profile.id
+                                    )
+                                }
+                            }
+                        }
+                        .setNegativeButton(R.string.no, null)
+                        .show()
+                }
+            }
+        }
     }
 
     inner class TestDialog {
@@ -1094,55 +942,7 @@ class ConfigurationFragment @JvmOverloads constructor(
             } else if (!::configurationListView.isInitialized) {
                 onViewCreated(requireView(), null)
             }
-            checkOrderMenu()
             configurationListView.requestFocus()
-        }
-
-        fun checkOrderMenu() {
-            if (select) return
-
-            val pf = requireParentFragment() as? ToolbarFragment ?: return
-            val menu = pf.toolbar.menu
-            val origin = menu.findItem(R.id.action_order_origin)
-            val byName = menu.findItem(R.id.action_order_by_name)
-            val byDelay = menu.findItem(R.id.action_order_by_delay)
-            when (proxyGroup.order) {
-                GroupOrder.ORIGIN -> {
-                    origin.isChecked = true
-                }
-
-                GroupOrder.BY_NAME -> {
-                    byName.isChecked = true
-                }
-
-                GroupOrder.BY_DELAY -> {
-                    byDelay.isChecked = true
-                }
-            }
-
-            fun updateTo(order: Int) {
-                if (proxyGroup.order == order) return
-                runOnDefaultDispatcher {
-                    proxyGroup.order = order
-                    GroupManager.updateGroup(proxyGroup)
-                }
-            }
-
-            origin.setOnMenuItemClickListener {
-                it.isChecked = true
-                updateTo(GroupOrder.ORIGIN)
-                true
-            }
-            byName.setOnMenuItemClickListener {
-                it.isChecked = true
-                updateTo(GroupOrder.BY_NAME)
-                true
-            }
-            byDelay.setOnMenuItemClickListener {
-                it.isChecked = true
-                updateTo(GroupOrder.BY_DELAY)
-                true
-            }
         }
 
         override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -1459,12 +1259,12 @@ class ConfigurationFragment @JvmOverloads constructor(
         val profileAccess = Mutex()
         val reloadAccess = Mutex()
 
-        inner class ConfigurationHolder(val view: View) : RecyclerView.ViewHolder(view),
-            PopupMenu.OnMenuItemClickListener {
+        inner class ConfigurationHolder(val view: View) : RecyclerView.ViewHolder(view) {
 
             lateinit var entity: ProxyEntity
 
             val profileName: TextView = view.findViewById(R.id.profile_name)
+            val profileRoleBadge: TextView = view.findViewById(R.id.profile_role_badge)
             val profileType: TextView = view.findViewById(R.id.profile_type)
             val profileAddress: TextView = view.findViewById(R.id.profile_address)
             val profileStatus: TextView = view.findViewById(R.id.profile_status)
@@ -1519,6 +1319,13 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
 
                 profileName.text = proxyEntity.displayName()
+                val isHost = proxyEntity.isHostNode()
+                profileRoleBadge.setText(if (isHost) R.string.role_host else R.string.role_connect)
+                profileRoleBadge.setTextColor(
+                    requireContext().getColorAttr(
+                        if (isHost) R.attr.colorPrimary else android.R.attr.textColorSecondary
+                    )
+                )
                 profileType.text = proxyEntity.displayType()
                 profileType.setTextColor(requireContext().getProtocolColor(proxyEntity.type))
 
@@ -1583,11 +1390,20 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
 
                 editButton.setOnClickListener {
-                    it.context.startActivity(
-                        proxyEntity.settingIntent(
-                            it.context, false
+                    if (DataStore.serviceState.started && DataStore.currentProfile == proxyEntity.id) {
+                        (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_home)
+                        Toast.makeText(
+                            requireContext(),
+                            R.string.disconnect_before_edit,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        it.context.startActivity(
+                            proxyEntity.settingIntent(
+                                it.context, false
+                            )
                         )
-                    )
+                    }
                 }
 
                 removeButton.setOnClickListener {
@@ -1612,35 +1428,115 @@ class ConfigurationFragment @JvmOverloads constructor(
                     val started =
                         selected && DataStore.serviceState.started && DataStore.currentProfile == proxyEntity.id
                     onMainDispatcher {
-                        editButton.isEnabled = !started
+                        editButton.isEnabled = true
                         removeButton.isEnabled = !started
                         selectedView.visibility = if (selected) View.VISIBLE else View.INVISIBLE
                     }
 
-                    fun showShare(anchor: View) {
-                        val popup = PopupMenu(requireContext(), anchor)
-                        popup.menuInflater.inflate(R.menu.profile_share_menu, popup.menu)
+                    var currentName = ""
+                    fun showCode(link: String) {
+                        QRCodeDialog(link, currentName).showAllowingStateLoss(parentFragmentManager)
+                    }
 
-                        when {
-                            !proxyEntity.haveStandardLink() -> {
-                                popup.menu.findItem(R.id.action_group_qr).subMenu?.removeItem(R.id.action_standard_qr)
-                                popup.menu.findItem(R.id.action_group_clipboard).subMenu?.removeItem(
-                                    R.id.action_standard_clipboard
-                                )
+                    fun export(link: String) {
+                        val success = SagerNet.trySetPrimaryClip(link)
+                        (activity as MainActivity).snackbar(if (success) R.string.action_export_msg else R.string.action_export_err)
+                            .show()
+                    }
+
+                    fun showShareSheet() {
+                        try {
+                            currentName = proxyEntity.displayName()
+                            val sheet = ModernSheetMenu(
+                                requireContext(),
+                                getString(R.string.share_profile)
+                            )
+
+                            if (proxyEntity.isHostNode()) {
+                                val spec = proxyEntity.configBean?.let { HostNodeConfig.parseSpec(it) }
+                                if (spec != null) {
+                                    sheet.addAction(
+                                        label = getString(R.string.copy_node_info),
+                                        iconRes = R.drawable.ic_hardware_router
+                                    ) {
+                                        runOnDefaultDispatcher {
+                                            val info = HostNodeConfig.buildShareHint(
+                                                spec,
+                                                HostNodeConfig.getDeviceLanIp()
+                                            )
+                                            onMainDispatcher { export(info) }
+                                        }
+                                    }
+                                }
                             }
 
-                            !proxyEntity.haveLink() -> {
-                                popup.menu.removeItem(R.id.action_group_qr)
-                                popup.menu.removeItem(R.id.action_group_clipboard)
+                            if (proxyEntity.haveLink()) {
+                                sheet.addHeader(getString(R.string.share_qr_nfc))
+                                if (proxyEntity.haveStandardLink()) {
+                                    sheet.addAction(getString(R.string.standard)) {
+                                        runCatching { showCode(proxyEntity.toStdLink()) }
+                                            .onFailure {
+                                                Logs.w(it)
+                                                (activity as MainActivity).snackbar(it.readableMessage).show()
+                                            }
+                                    }
+                                }
+                                sheet.addAction("SN Link") {
+                                    runCatching { showCode(proxyEntity.requireBean().toUniversalLink()) }
+                                        .onFailure {
+                                            Logs.w(it)
+                                            (activity as MainActivity).snackbar(it.readableMessage).show()
+                                        }
+                                }
+
+                                sheet.addHeader(getString(R.string.action_export_clipboard))
+                                if (proxyEntity.haveStandardLink()) {
+                                    sheet.addAction(getString(R.string.standard)) {
+                                        runCatching { export(proxyEntity.toStdLink()) }
+                                            .onFailure {
+                                                Logs.w(it)
+                                                (activity as MainActivity).snackbar(it.readableMessage).show()
+                                            }
+                                    }
+                                }
+                                sheet.addAction("SN Link") {
+                                    runCatching { export(proxyEntity.requireBean().toUniversalLink()) }
+                                        .onFailure {
+                                            Logs.w(it)
+                                            (activity as MainActivity).snackbar(it.readableMessage).show()
+                                        }
+                                }
                             }
-                        }
 
-                        if (proxyEntity.nekoBean != null) {
-                            popup.menu.removeItem(R.id.action_group_configuration)
-                        }
+                            if (proxyEntity.nekoBean == null) {
+                                sheet.addHeader(getString(R.string.menu_configuration))
+                                sheet.addAction(getString(R.string.action_export_clipboard)) {
+                                    runCatching { export(proxyEntity.exportConfig().first) }
+                                        .onFailure {
+                                            Logs.w(it)
+                                            (activity as MainActivity).snackbar(it.readableMessage).show()
+                                        }
+                                }
+                                sheet.addAction(getString(R.string.action_export_file)) {
+                                    runCatching {
+                                        val cfg = proxyEntity.exportConfig()
+                                        DataStore.serverConfig = cfg.first
+                                        startFilesForResult(
+                                            (parentFragment as ConfigurationFragment).exportConfig,
+                                            cfg.second
+                                        )
+                                    }.onFailure {
+                                        Logs.w(it)
+                                        (activity as MainActivity).snackbar(it.readableMessage).show()
+                                    }
+                                }
+                            }
 
-                        popup.setOnMenuItemClickListener(this@ConfigurationHolder)
-                        popup.show()
+                            sheet.show()
+                        } catch (e: Exception) {
+                            Logs.w(e)
+                            (activity as MainActivity).snackbar(e.readableMessage).show()
+                        }
                     }
 
                     if (!(select || proxyEntity.type == ProxyEntity.TYPE_CHAIN)) {
@@ -1651,51 +1547,12 @@ class ConfigurationFragment @JvmOverloads constructor(
                             shareButton.isVisible = true
 
                             shareLayout.setOnClickListener {
-                                showShare(it)
+                                showShareSheet()
                             }
                         }
                     }
                 }
 
-            }
-
-            var currentName = ""
-            fun showCode(link: String) {
-                QRCodeDialog(link, currentName).showAllowingStateLoss(parentFragmentManager)
-            }
-
-            fun export(link: String) {
-                val success = SagerNet.trySetPrimaryClip(link)
-                (activity as MainActivity).snackbar(if (success) R.string.action_export_msg else R.string.action_export_err)
-                    .show()
-            }
-
-            override fun onMenuItemClick(item: MenuItem): Boolean {
-                try {
-                    currentName = entity.displayName()!!
-                    when (item.itemId) {
-                        R.id.action_standard_qr -> showCode(entity.toStdLink())
-                        R.id.action_standard_clipboard -> export(entity.toStdLink())
-                        R.id.action_universal_qr -> showCode(entity.requireBean().toUniversalLink())
-                        R.id.action_universal_clipboard -> export(
-                            entity.requireBean().toUniversalLink()
-                        )
-
-                        R.id.action_config_export_clipboard -> export(entity.exportConfig().first)
-                        R.id.action_config_export_file -> {
-                            val cfg = entity.exportConfig()
-                            DataStore.serverConfig = cfg.first
-                            startFilesForResult(
-                                (parentFragment as ConfigurationFragment).exportConfig, cfg.second
-                            )
-                        }
-                    }
-                } catch (e: Exception) {
-                    Logs.w(e)
-                    (activity as MainActivity).snackbar(e.readableMessage).show()
-                    return true
-                }
-                return true
             }
         }
 

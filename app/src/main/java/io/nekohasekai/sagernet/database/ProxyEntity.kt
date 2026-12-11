@@ -37,6 +37,8 @@ import moe.matsuri.nb4a.proxy.anytls.AnyTLSSettingsActivity
 import moe.matsuri.nb4a.proxy.anytls.toUri
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.proxy.config.ConfigSettingActivity
+import moe.matsuri.nb4a.proxy.host.HostNodeConfig
+import moe.matsuri.nb4a.proxy.host.HostNodeSettingsActivity
 import moe.matsuri.nb4a.proxy.neko.*
 import moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSSettingsActivity
 
@@ -180,6 +182,10 @@ data class ProxyEntity(
         }
     }
 
+    fun isHostNode(): Boolean {
+        return type == TYPE_CONFIG && HostNodeConfig.isHostNode(configBean)
+    }
+
     fun displayType(): String = when (type) {
         TYPE_SOCKS -> socksBean!!.protocolName()
         TYPE_HTTP -> if (httpBean!!.isTLS()) "HTTPS" else "HTTP"
@@ -197,12 +203,21 @@ data class ProxyEntity(
         TYPE_ANYTLS -> "AnyTLS"
         TYPE_CHAIN -> chainName
         TYPE_NEKO -> nekoBean!!.displayType()
-        TYPE_CONFIG -> configBean!!.displayType()
+        TYPE_CONFIG -> {
+            val spec = configBean?.let { HostNodeConfig.parseSpec(it) }
+            if (spec != null) HostNodeConfig.displayType(spec) else configBean!!.displayType()
+        }
         else -> "Undefined type $type"
     }
 
     fun displayName() = requireBean().displayName()
-    fun displayAddress() = requireBean().displayAddress()
+    fun displayAddress(): String {
+        if (type == TYPE_CONFIG) {
+            val spec = configBean?.let { HostNodeConfig.parseSpec(it) }
+            if (spec != null) return HostNodeConfig.displayAddress(spec)
+        }
+        return requireBean().displayAddress()
+    }
 
     fun requireBean(): AbstractBean {
         return when (type) {
@@ -470,7 +485,11 @@ data class ProxyEntity(
                 TYPE_SHADOWTLS -> ShadowTLSSettingsActivity::class.java
                 TYPE_ANYTLS -> AnyTLSSettingsActivity::class.java
                 TYPE_CHAIN -> ChainSettingsActivity::class.java
-                TYPE_CONFIG -> ConfigSettingActivity::class.java
+                TYPE_CONFIG -> if (isHostNode()) {
+                    HostNodeSettingsActivity::class.java
+                } else {
+                    ConfigSettingActivity::class.java
+                }
                 else -> throw IllegalArgumentException()
             }
         ).apply {

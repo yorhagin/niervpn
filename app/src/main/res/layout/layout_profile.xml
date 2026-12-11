@@ -45,18 +45,32 @@
                     android:layout_gravity="center_vertical"
                     android:layout_weight="1"
                     android:gravity="center_vertical"
+                    android:orientation="horizontal"
                     android:paddingLeft="12dp"
                     android:paddingTop="8dp"
                     android:paddingBottom="8dp">
 
                     <TextView
                         android:id="@+id/profile_name"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:textAppearance="?android:attr/textAppearanceSmall"
                         android:textColor="?android:attr/textColorPrimary"
                         android:textStyle="bold"
                         tools:text="@string/profile_name" />
+
+                    <TextView
+                        android:id="@+id/profile_role_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:letterSpacing="0.06"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        tools:text="CONNECT" />
                 </LinearLayout>
 
                 <androidx.appcompat.widget.AppCompatImageView
