@@ -441,6 +441,7 @@ class HostNodeSettingsActivity : ThemedActivity() {
                 ProfileManager.createProfile(DataStore.selectedGroupForImport(), bean)
             }
             onMainDispatcher {
+                setResult(RESULT_OK)
                 finish()
             }
         }

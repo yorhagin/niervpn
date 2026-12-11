@@ -290,4 +290,8 @@
 
     <color name="preference_simple_menu_background">#FAFAFA</color>
 
+    <color name="app_surface_background">#F8F9FA</color>
+    <color name="app_card_surface">#FFFFFF</color>
+    <color name="app_card_stroke">#14000000</color>
+
 </resources>

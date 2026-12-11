@@ -12,14 +12,15 @@
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:clipToPadding="false">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingTop="4dp"
-            android:paddingBottom="8dp">
+            android:paddingBottom="96dp">
 
             <LinearLayout
                 android:id="@+id/item_advanced_settings"

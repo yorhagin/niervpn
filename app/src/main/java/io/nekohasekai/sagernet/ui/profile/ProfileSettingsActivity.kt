@@ -146,6 +146,7 @@ abstract class ProfileSettingsActivity<T : AbstractBean>(
             }
             ProfileManager.updateProfile(proxyEntity!!.apply { (requireBean() as T).serialize() })
         }
+        setResult(RESULT_OK)
         finish()
 
     }

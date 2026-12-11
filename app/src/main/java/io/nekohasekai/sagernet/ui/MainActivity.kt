@@ -4,16 +4,30 @@ import android.Manifest.permission.POST_NOTIFICATIONS
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.RemoteException
 import android.view.KeyEvent
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.addCallback
 import androidx.annotation.IdRes
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.preference.PreferenceDataStore
+import androidx.transition.TransitionManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import io.nekohasekai.sagernet.BuildConfig
@@ -32,39 +46,53 @@ import io.nekohasekai.sagernet.databinding.LayoutMainBinding
 import io.nekohasekai.sagernet.fmt.AbstractBean
 import io.nekohasekai.sagernet.fmt.PluginEntry
 import io.nekohasekai.sagernet.ktx.alert
+import io.nekohasekai.sagernet.ktx.getColorAttr
 import io.nekohasekai.sagernet.ktx.isPreview
 import io.nekohasekai.sagernet.ktx.launchCustomTab
 import io.nekohasekai.sagernet.ktx.onMainDispatcher
 import io.nekohasekai.sagernet.ktx.parseProxies
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
+import io.nekohasekai.sagernet.utils.Theme
 
 class MainActivity : ThemedActivity(),
     SagerConnection.Callback,
     OnPreferenceDataStoreChangeListener {
 
     lateinit var binding: LayoutMainBinding
-    private var syncingBottomNav = false
+    private var selectedNavId: Int = R.id.nav_home
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         binding = LayoutMainBinding.inflate(layoutInflater)
-        binding.bottomNav.setOnItemSelectedListener { item ->
-            if (syncingBottomNav) return@setOnItemSelectedListener true
-            displayFragmentWithId(item.itemId)
+
+        val baseNavMargin = (14 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.floatingNav) { v, insets ->
+            val bottomInset = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            v.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = baseNavMargin + bottomInset
+            }
+            insets
         }
-        binding.bottomNav.setOnItemReselectedListener { item ->
-            if (item.itemId == R.id.nav_settings) {
-                val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
-                if (current !is SettingsHubFragment) {
-                    displayFragmentWithId(R.id.nav_settings)
-                }
+        ViewCompat.requestApplyInsets(binding.floatingNav)
+
+        binding.navItemHome.setOnClickListener { displayFragmentWithId(R.id.nav_home) }
+        binding.navItemProfiles.setOnClickListener { displayFragmentWithId(R.id.nav_configuration) }
+        binding.navItemSettings.setOnClickListener {
+            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+            if (selectedNavId != R.id.nav_settings || current !is SettingsHubFragment) {
+                displayFragmentWithId(R.id.nav_settings)
             }
         }
 
         if (savedInstanceState == null) {
             displayFragmentWithId(R.id.nav_home)
+        } else {
+            selectedNavId = savedInstanceState.getInt("selected_nav_id", R.id.nav_home)
+            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+            binding.floatingNav.isVisible = !(current is ToolbarFragment && current.showBackButton)
+            updateFloatingNavUI(selectedNavId, animate = false)
         }
         onBackPressedDispatcher.addCallback {
             val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
@@ -235,11 +263,8 @@ class MainActivity : ThemedActivity(),
 
     fun openSettingsSubPage(fragment: ToolbarFragment) {
         displayFragment(fragment)
-        if (binding.bottomNav.selectedItemId != R.id.nav_settings) {
-            syncingBottomNav = true
-            binding.bottomNav.selectedItemId = R.id.nav_settings
-            syncingBottomNav = false
-        }
+        binding.floatingNav.isVisible = false
+        selectedNavId = R.id.nav_settings
     }
 
     fun displayFragmentWithId(@IdRes id: Int): Boolean {
@@ -249,12 +274,59 @@ class MainActivity : ThemedActivity(),
             R.id.nav_settings -> displayFragment(SettingsHubFragment())
             else -> return false
         }
-        if (binding.bottomNav.selectedItemId != id) {
-            syncingBottomNav = true
-            binding.bottomNav.selectedItemId = id
-            syncingBottomNav = false
-        }
+        val changed = selectedNavId != id
+        selectedNavId = id
+        binding.floatingNav.isVisible = true
+        updateFloatingNavUI(id, animate = changed)
         return true
+    }
+
+    private fun updateFloatingNavUI(@IdRes activeId: Int, animate: Boolean) {
+        if (animate) {
+            TransitionManager.beginDelayedTransition(binding.floatingNavInner)
+        }
+        val density = resources.displayMetrics.density
+        val primaryColor = getColorAttr(R.attr.colorPrimary)
+        val inactiveColor = getColorAttr(android.R.attr.textColorSecondary)
+        val isNight = Theme.usingNightMode()
+        val pillBgColor = ColorUtils.setAlphaComponent(primaryColor, if (isNight) 54 else 38)
+        val activeTint = if (isNight) {
+            ColorUtils.blendARGB(primaryColor, Color.WHITE, 0.45f)
+        } else {
+            primaryColor
+        }
+
+        data class NavTab(
+            val id: Int,
+            val container: LinearLayout,
+            val icon: ImageView,
+            val label: TextView
+        )
+
+        val tabs = listOf(
+            NavTab(R.id.nav_home, binding.navItemHome, binding.navIconHome, binding.navLabelHome),
+            NavTab(R.id.nav_configuration, binding.navItemProfiles, binding.navIconProfiles, binding.navLabelProfiles),
+            NavTab(R.id.nav_settings, binding.navItemSettings, binding.navIconSettings, binding.navLabelSettings)
+        )
+
+        for (tab in tabs) {
+            val isActive = tab.id == activeId
+            tab.icon.isVisible = isActive
+            if (isActive) {
+                tab.container.background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 22f * density
+                    setColor(pillBgColor)
+                }
+                tab.icon.imageTintList = ColorStateList.valueOf(activeTint)
+                tab.label.setTextColor(activeTint)
+                tab.label.setTypeface(null, Typeface.BOLD)
+            } else {
+                tab.container.background = null
+                tab.label.setTextColor(inactiveColor)
+                tab.label.setTypeface(null, Typeface.NORMAL)
+            }
+        }
     }
 
     private fun changeState(
@@ -271,7 +343,11 @@ class MainActivity : ThemedActivity(),
     }
 
     override fun snackbarInternal(text: CharSequence): Snackbar {
-        return Snackbar.make(binding.coordinator, text, Snackbar.LENGTH_LONG)
+        return Snackbar.make(binding.coordinator, text, Snackbar.LENGTH_LONG).apply {
+            if (binding.floatingNav.isVisible) {
+                anchorView = binding.floatingNav
+            }
+        }
     }
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
@@ -332,6 +408,11 @@ class MainActivity : ThemedActivity(),
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("selected_nav_id", selectedNavId)
     }
 
     override fun onStart() {

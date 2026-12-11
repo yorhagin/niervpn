@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.ui
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.format.Formatter
@@ -11,6 +12,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import io.nekohasekai.sagernet.R
@@ -82,8 +84,20 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         }
         ViewCompat.requestApplyInsets(binding.mapStatusCard)
 
+        val baseBottomPadding = (92 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(binding.homeScrollContent) { v, insets ->
+            val bottomInset = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            v.updatePadding(bottom = baseBottomPadding + bottomInset)
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.homeScrollContent)
+
         binding.locationsList.layoutManager = LinearLayoutManager(requireContext())
         binding.locationsList.adapter = locationAdapter
+
+        val openAddProfile: (View) -> Unit = {
+            startActivity(Intent(requireContext(), AddProfileActivity::class.java))
+        }
 
         binding.btnConnect.setOnClickListener {
             val mainActivity = activity as? MainActivity ?: return@setOnClickListener
@@ -93,17 +107,14 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                 locationAdapter.notifyDataSetChanged()
             }
             if (!DataStore.serviceState.canStop && DataStore.selectedProxy == 0L) {
-                mainActivity.displayFragmentWithId(R.id.nav_configuration)
+                openAddProfile(it)
                 return@setOnClickListener
             }
             mainActivity.toggleService()
         }
 
-        val openProfiles: (View) -> Unit = {
-            (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_configuration)
-        }
-        binding.btnAddProfile.setOnClickListener(openProfiles)
-        binding.btnEmptyAdd.setOnClickListener(openProfiles)
+        binding.btnAddProfile.setOnClickListener(openAddProfile)
+        binding.btnEmptyAdd.setOnClickListener(openAddProfile)
 
         binding.locationsHeader.setOnClickListener {
             if (profiles.size <= 1) return@setOnClickListener

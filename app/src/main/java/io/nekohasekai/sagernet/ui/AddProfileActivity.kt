@@ -58,6 +58,13 @@ class AddProfileActivity : ThemedActivity() {
     private lateinit var binding: LayoutAddProfileBinding
     private var currentStep = Step.CHOOSE_MODE
 
+    private val childProfileLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                finish()
+            }
+        }
+
     private val importFile =
         registerForActivityResult(ActivityResultContracts.GetContent()) { file ->
             if (file != null) runOnDefaultDispatcher {
@@ -147,23 +154,20 @@ class AddProfileActivity : ThemedActivity() {
         }
 
         binding.cardProxyChain.setOnClickListener {
-            startActivity(Intent(this, ChainSettingsActivity::class.java))
-            finish()
+            childProfileLauncher.launch(Intent(this, ChainSettingsActivity::class.java))
         }
 
         val launchHost: (String) -> Unit = { protocol ->
-            startActivity(Intent(this, HostNodeSettingsActivity::class.java).apply {
+            childProfileLauncher.launch(Intent(this, HostNodeSettingsActivity::class.java).apply {
                 putExtra(HostNodeSettingsActivity.EXTRA_HOST_PROTOCOL, protocol)
             })
-            finish()
         }
         binding.cardHostTailscale.setOnClickListener { launchHost(HostNodeConfig.PROTO_TAILSCALE) }
         binding.cardHostRelay.setOnClickListener { launchHost(HostNodeConfig.PROTO_RELAY) }
         binding.cardHostDirect.setOnClickListener { launchHost(HostNodeConfig.PROTO_WIREGUARD) }
 
         binding.rowScanQr.setOnClickListener {
-            startActivity(Intent(this, ScannerActivity::class.java))
-            finish()
+            childProfileLauncher.launch(Intent(this, ScannerActivity::class.java))
         }
 
         binding.rowImportClipboard.setOnClickListener {
@@ -285,8 +289,7 @@ class AddProfileActivity : ThemedActivity() {
                     if (intentFactory == null) {
                         showTailscalePeerDialog()
                     } else {
-                        startActivity(intentFactory())
-                        finish()
+                        childProfileLauncher.launch(intentFactory())
                     }
                 }
             }

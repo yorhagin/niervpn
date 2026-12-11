@@ -81,6 +81,7 @@ class ScannerActivity : ThemedActivity(),
                     importScannedText(result?.text)
                 }
                 onMainDispatcher {
+                    if (importedN.get() > 0) setResult(RESULT_OK)
                     finish()
                 }
             } catch (e: Exception) {
@@ -119,6 +120,7 @@ class ScannerActivity : ThemedActivity(),
             importScannedText(result?.text)
             if (!multi) {
                 onMainDispatcher {
+                    if (importedN.get() > 0) setResult(RESULT_OK)
                     if (!isFinishing) finish()
                 }
             }

@@ -583,6 +583,7 @@
     <string name="about_developer">Developer</string>
     <string name="about_social">Social</string>
     <string name="instagram">Instagram</string>
+    <string name="instagram_handle" translatable="false">\@n14gin</string>
     <string name="keepalive_interval">Tunnel Keepalive Interval</string>
     <string name="keepalive_interval_summary">Periodically probe the proxy tunnel to keep ISP NAT alive and auto-reconnect if dropped</string>
     <string name="material_you">Material You</string>
