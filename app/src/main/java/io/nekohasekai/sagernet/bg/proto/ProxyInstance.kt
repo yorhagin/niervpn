@@ -7,6 +7,9 @@ import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ktx.runOnIoDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import moe.matsuri.nb4a.proxy.host.HostNodeConfig
 import moe.matsuri.nb4a.proxy.host.NierRelayClient
@@ -25,6 +28,7 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
     var looper: TrafficLooper? = null
 
     private var relayClient: NierRelayClient? = null
+    private var tsIpJob: Job? = null
     @Volatile
     private var upnpMapping: UpnpPortMapper.MappingResult? = null
 
@@ -60,7 +64,21 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
         if (notTmp && profile.isHostNode()) {
             val spec = profile.configBean?.let { HostNodeConfig.parseSpec(it) }
             if (spec != null) {
-                if (spec.protocol == HostNodeConfig.PROTO_RELAY) {
+                if (spec.protocol == HostNodeConfig.PROTO_TAILSCALE) {
+                    tsIpJob?.cancel()
+                    tsIpJob = runOnIoDispatcher {
+                        for (attempt in 0 until 30) {
+                            if (!isActive || !isInitialized()) break
+                            val tsIp = runCatching { box.queryTailscaleIP() }.getOrNull()
+                            if (!tsIp.isNullOrBlank()) {
+                                HostNodeConfig.saveHostTailscaleIp(spec.tsHostname, tsIp)
+                                Logs.d("HostNode Tailscale IP: $tsIp")
+                                break
+                            }
+                            delay(1000L)
+                        }
+                    }
+                } else if (spec.protocol == HostNodeConfig.PROTO_RELAY) {
                     relayClient = NierRelayClient(spec).also { it.start() }
                 } else if (spec.enableUpnp && HostNodeConfig.isDirectProtocol(spec.protocol)) {
                     runOnIoDispatcher {
@@ -86,6 +104,8 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
     }
 
     override fun close() {
+        tsIpJob?.cancel()
+        tsIpJob = null
         relayClient?.stop()
         relayClient = null
         val mapping = upnpMapping

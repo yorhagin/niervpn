@@ -1,12 +1,14 @@
 package moe.matsuri.nb4a.proxy.host
 
 import android.net.Uri
+import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.ktx.applyDefaultValues
 import io.nekohasekai.sagernet.ktx.urlSafe
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import okhttp3.HttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.security.SecureRandom
@@ -389,7 +391,7 @@ object HostNodeConfig {
         }
         root.put("outbounds", outbounds)
 
-        root.put("dns", buildTailscaleClientDns())
+        root.put("dns", buildTailscaleClientDns(cleanExit))
 
         val routeRules = JSONArray().apply {
             put(JSONObject().apply {
@@ -416,11 +418,69 @@ object HostNodeConfig {
         return root.toString(2)
     }
 
-    private fun buildTailscaleClientDns(): JSONObject {
+    private fun isLiteralIp(value: String): Boolean {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.contains(':')) return true
+        return Regex("""^\d{1,3}(\.\d{1,3}){3}$""").matches(trimmed)
+    }
+
+    private fun hostTsIpFile(): File {
+        return File(SagerNet.application.filesDir, "host_ts_ips.json")
+    }
+
+    fun saveHostTailscaleIp(hostname: String, ip: String) {
+        val cleanIp = ip.trim()
+        if (cleanIp.isBlank()) return
+        val key = hostname.trim().ifBlank { "nier-exit-node" }
+        synchronized(this) {
+            runCatching {
+                val file = hostTsIpFile()
+                val obj = if (file.exists()) {
+                    runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+                } else {
+                    JSONObject()
+                }
+                if (obj.optString(key) == cleanIp) return
+                obj.put(key, cleanIp)
+                val tmp = File(file.parentFile, "host_ts_ips.json.tmp")
+                tmp.writeText(obj.toString())
+                if (!tmp.renameTo(file)) {
+                    file.writeText(obj.toString())
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    fun getHostTailscaleIp(hostname: String): String? {
+        val key = hostname.trim().ifBlank { "nier-exit-node" }
+        return synchronized(this) {
+            runCatching {
+                val file = hostTsIpFile()
+                if (!file.exists()) return@runCatching null
+                val obj = JSONObject(file.readText())
+                obj.optString(key).trim().takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+    }
+
+    fun resolveTailscaleTarget(spec: HostNodeSpec): String {
+        val savedIp = getHostTailscaleIp(spec.tsHostname)
+        if (!savedIp.isNullOrBlank()) return savedIp
+        return spec.tsHostname.trim().ifBlank { "nier-exit-node" }
+    }
+
+    private fun buildTailscaleClientDns(exitTarget: String = ""): JSONObject {
         val dnsServers = JSONArray().apply {
             put(JSONObject().apply {
                 put("type", "local")
                 put("tag", "dns-local")
+            })
+            put(JSONObject().apply {
+                put("type", "tailscale")
+                put("tag", "dns-ts")
+                put("endpoint", "ts-mesh")
             })
             put(JSONObject().apply {
                 put("type", "fakeip")
@@ -428,7 +488,18 @@ object HostNodeConfig {
                 put("inet4_range", "198.18.0.0/15")
             })
         }
+        val cleanTarget = exitTarget.trim()
         val dnsRules = JSONArray().apply {
+            if (cleanTarget.isNotBlank() && !isLiteralIp(cleanTarget)) {
+                put(JSONObject().apply {
+                    put("domain", JSONArray().put(cleanTarget))
+                    put("server", "dns-ts")
+                })
+            }
+            put(JSONObject().apply {
+                put("domain_suffix", JSONArray().put("ts.net"))
+                put("server", "dns-ts")
+            })
             put(JSONObject().apply {
                 put("inbound", JSONArray().put("tun-in"))
                 put("query_type", JSONArray().put("A").put("AAAA"))
@@ -480,7 +551,7 @@ object HostNodeConfig {
         return when (spec.protocol) {
             PROTO_TAILSCALE -> {
                 buildTailscaleClientConfig(
-                    exitNode = spec.tsHostname.ifBlank { "nier-exit-node" },
+                    exitNode = resolveTailscaleTarget(spec),
                     authKey = spec.tsAuthKey,
                     controlUrl = spec.tsControlUrl
                 )
@@ -534,10 +605,11 @@ object HostNodeConfig {
     ): String {
         if (spec.protocol == PROTO_TAILSCALE) {
             val hostname = spec.tsHostname.trim().ifBlank { "nier-exit-node" }
+            val target = resolveTailscaleTarget(spec)
             val tagName = profileName.trim().ifBlank { "Tailscale ($hostname)" }
             return Uri.Builder()
                 .scheme("nier-ts")
-                .authority(hostname)
+                .authority(target)
                 .apply {
                     if (spec.tsAuthKey.isNotBlank()) appendQueryParameter("auth", spec.tsAuthKey.trim())
                     if (spec.tsControlUrl.isNotBlank()) appendQueryParameter("ctrl", spec.tsControlUrl.trim())
@@ -626,20 +698,53 @@ object HostNodeConfig {
             }
 
             if (!tsEndpoint.optBoolean("advertise_exit_node", false)) {
-                val dnsObj = root.optJSONObject("dns")
-                val dnsServers = dnsObj?.optJSONArray("servers")
-                var hasFakeIp = false
-                if (dnsServers != null) {
-                    for (i in 0 until dnsServers.length()) {
-                        val srv = dnsServers.optJSONObject(i) ?: continue
-                        if (srv.optString("type") == "fakeip") {
-                            hasFakeIp = true
+                var socksServer = ""
+                val outboundsArr = root.optJSONArray("outbounds")
+                if (outboundsArr != null) {
+                    for (i in 0 until outboundsArr.length()) {
+                        val ob = outboundsArr.optJSONObject(i) ?: continue
+                        if (ob.optString("type") == "socks" && ob.optString("detour") == "ts-mesh") {
+                            socksServer = ob.optString("server", "").trim()
                             break
                         }
                     }
                 }
-                if (!hasFakeIp) {
-                    root.put("dns", buildTailscaleClientDns())
+                val dnsObj = root.optJSONObject("dns")
+                val dnsServers = dnsObj?.optJSONArray("servers")
+                var hasFakeIp = false
+                var hasTailscaleDns = false
+                if (dnsServers != null) {
+                    for (i in 0 until dnsServers.length()) {
+                        val srv = dnsServers.optJSONObject(i) ?: continue
+                        when (srv.optString("type")) {
+                            "fakeip" -> hasFakeIp = true
+                            "tailscale" -> hasTailscaleDns = true
+                        }
+                    }
+                }
+                var hasTargetTsRule = socksServer.isBlank() || isLiteralIp(socksServer)
+                if (!hasTargetTsRule) {
+                    val dnsRules = dnsObj?.optJSONArray("rules")
+                    if (dnsRules != null) {
+                        for (i in 0 until dnsRules.length()) {
+                            val rule = dnsRules.optJSONObject(i) ?: continue
+                            if (rule.optString("server") == "dns-ts") {
+                                val domains = rule.optJSONArray("domain")
+                                if (domains != null) {
+                                    for (j in 0 until domains.length()) {
+                                        if (domains.optString(j) == socksServer) {
+                                            hasTargetTsRule = true
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                            if (hasTargetTsRule) break
+                        }
+                    }
+                }
+                if (!hasFakeIp || !hasTailscaleDns || !hasTargetTsRule) {
+                    root.put("dns", buildTailscaleClientDns(socksServer))
                 }
             }
 

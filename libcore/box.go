@@ -74,9 +74,10 @@ type BoxInstance struct {
 	cancel context.CancelFunc
 	state  int
 
-	v2api        *boxapi.SbV2rayServer
-	selector     *group.Selector
-	pauseManager pause.Manager
+	v2api           *boxapi.SbV2rayServer
+	selector        *group.Selector
+	pauseManager    pause.Manager
+	endpointManager adapter.EndpointManager
 }
 
 func NewSingBoxInstance(config string, localTransport LocalDNSTransport) (b *BoxInstance, err error) {
@@ -110,9 +111,10 @@ func NewSingBoxInstance(config string, localTransport LocalDNSTransport) (b *Box
 	}
 
 	b = &BoxInstance{
-		Box:          instance,
-		cancel:       cancel,
-		pauseManager: service.FromContext[pause.Manager](ctx),
+		Box:             instance,
+		cancel:          cancel,
+		pauseManager:    service.FromContext[pause.Manager](ctx),
+		endpointManager: service.FromContext[adapter.EndpointManager](ctx),
 	}
 
 	// selector
@@ -204,6 +206,10 @@ func (b *BoxInstance) QueryStats(tag, direct string) int64 {
 		return 0
 	}
 	return b.v2api.QueryStats(fmt.Sprintf("outbound>>>%s>>>traffic>>>%s", tag, direct))
+}
+
+func (b *BoxInstance) QueryTailscaleIP() string {
+	return getTailscaleIP(b.endpointManager)
 }
 
 func (b *BoxInstance) SelectOutbound(tag string) bool {

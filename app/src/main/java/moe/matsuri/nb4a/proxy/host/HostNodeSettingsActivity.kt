@@ -34,6 +34,7 @@ class HostNodeSettingsActivity : ThemedActivity() {
     private var selectedProtocol: String = HostNodeConfig.PROTO_TAILSCALE
     private var lanIp: String = "127.0.0.1"
     private var publicIp: String? = null
+    private var detectedTailscaleIp: String? = null
     private var cachedWgClientPrivateKey: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +60,14 @@ class HostNodeSettingsActivity : ThemedActivity() {
         binding.chipProtoSocks.setOnClickListener { selectDirectProtocol(HostNodeConfig.PROTO_SOCKS) }
         binding.chipProtoHttp.setOnClickListener { selectDirectProtocol(HostNodeConfig.PROTO_HTTP) }
         binding.chipProtoDirect.setOnClickListener { selectDirectProtocol(HostNodeConfig.PROTO_DIRECT) }
+
+        binding.inputTsHostname.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                refreshDetectedTailscaleIp()
+            }
+        })
 
         binding.inputWgPrivateKey.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -116,16 +125,27 @@ class HostNodeSettingsActivity : ThemedActivity() {
         }
 
         binding.btnShowClientConfig.setOnClickListener {
+            refreshDetectedTailscaleIp()
             val spec = buildSpecFromInputs()
             val payload = buildSharePayload()
             val bestHostIp = publicIp?.takeIf { it.isNotBlank() } ?: lanIp
             val title = binding.inputName.text?.toString()?.trim().orEmpty()
                 .ifBlank { HostNodeConfig.displayType(spec) }
             val qrPayload = HostNodeConfig.buildClientQrPayload(spec, bestHostIp, title)
+            val subtitle = if (spec.protocol == HostNodeConfig.PROTO_TAILSCALE) {
+                val tsIp = detectedTailscaleIp
+                if (!tsIp.isNullOrBlank()) {
+                    "$title • Tailscale ($tsIp)"
+                } else {
+                    "$title • Tailscale (${spec.tsHostname}) — start Host first to embed IP"
+                }
+            } else {
+                "$title • ${HostNodeConfig.displayType(spec)}"
+            }
             HostClientConfigSheet.show(
                 this,
                 getString(R.string.host_client_config_title),
-                "$title • ${HostNodeConfig.displayType(spec)}",
+                subtitle,
                 payload,
                 qrPayload
             )
@@ -180,7 +200,32 @@ class HostNodeSettingsActivity : ThemedActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::binding.isInitialized) {
+            refreshDetectedTailscaleIp()
+        }
+    }
+
+    private fun refreshDetectedTailscaleIp() {
+        val hostname = binding.inputTsHostname.text?.toString()?.trim().orEmpty()
+            .ifBlank { "nier-exit-node" }
+        detectedTailscaleIp = HostNodeConfig.getHostTailscaleIp(hostname)
+        if (selectedProtocol == HostNodeConfig.PROTO_TAILSCALE) {
+            updateNetworkBanner()
+        }
+    }
+
     private fun updateNetworkBanner() {
+        if (selectedProtocol == HostNodeConfig.PROTO_TAILSCALE) {
+            val tsIp = detectedTailscaleIp
+            binding.lanIpText.text = if (!tsIp.isNullOrBlank()) {
+                "Tailscale IP: $tsIp (tap to copy client config)"
+            } else {
+                "Tailscale IP: start Host first to auto-detect (hostname still works)"
+            }
+            return
+        }
         val pubLabel = publicIp ?: getString(R.string.host_ip_checking)
         binding.lanIpText.text = getString(R.string.host_network_ips, pubLabel, lanIp)
     }
@@ -232,6 +277,7 @@ class HostNodeSettingsActivity : ThemedActivity() {
         binding.inputForwardHost.setText(spec.forwardHost)
         binding.inputForwardPort.setText(spec.forwardPort.toString())
         refreshDerivedWgPublicKey()
+        refreshDetectedTailscaleIp()
         updateProtocolVisibility()
     }
 
@@ -281,6 +327,7 @@ class HostNodeSettingsActivity : ThemedActivity() {
         binding.sectionWireguard.isVisible = isWg
         binding.sectionAuth.isVisible = isAuth
         binding.sectionDirect.isVisible = isDirectRelay
+        updateNetworkBanner()
     }
 
     private fun buildSpecFromInputs(): HostNodeConfig.HostNodeSpec {

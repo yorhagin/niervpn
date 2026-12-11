@@ -780,7 +780,11 @@ object RawUpdater : GroupUpdater() {
                     val epName = when {
                         epType == "tailscale" -> {
                             val exitNode = firstEp.optString("exit_node")
-                            if (exitNode.isNotBlank()) "Tailscale ($exitNode)" else "Tailscale Peer"
+                            val socksServer = json.optJSONArray("outbounds")?.optJSONObject(0)
+                                ?.takeIf { it.optString("type") == "socks" }
+                                ?.optString("server")
+                            val target = exitNode.ifBlank { socksServer.orEmpty() }
+                            if (target.isNotBlank()) "Tailscale ($target)" else "Tailscale Peer"
                         }
                         else -> firstEp?.optString("tag")?.ifBlank { "Custom Endpoint" } ?: "Custom Endpoint"
                     }
