@@ -96,7 +96,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
-private enum class ProfileCategory { PRIVATE, PUBLIC, HOSTING }
+enum class ProfileCategory { PRIVATE, PUBLIC, HOSTING }
 
 private fun isPrivateHostAddress(address: String): Boolean {
     val raw = address.trim().removePrefix("[")
