@@ -389,22 +389,7 @@ object HostNodeConfig {
         }
         root.put("outbounds", outbounds)
 
-        val dnsServers = JSONArray().apply {
-            put(JSONObject().apply {
-                put("type", "local")
-                put("tag", "dns-local")
-            })
-            put(JSONObject().apply {
-                put("type", "https")
-                put("tag", "dns-remote")
-                put("server", "1.1.1.1")
-                put("detour", "proxy")
-            })
-        }
-        root.put("dns", JSONObject().apply {
-            put("servers", dnsServers)
-            put("final", "dns-remote")
-        })
+        root.put("dns", buildTailscaleClientDns())
 
         val routeRules = JSONArray().apply {
             put(JSONObject().apply {
@@ -415,6 +400,11 @@ object HostNodeConfig {
                 put("protocol", JSONArray().put("dns"))
                 put("action", "hijack-dns")
             })
+            put(JSONObject().apply {
+                put("network", "udp")
+                put("port", JSONArray().put(443))
+                put("action", "reject")
+            })
         }
         root.put("route", JSONObject().apply {
             put("auto_detect_interface", true)
@@ -424,6 +414,35 @@ object HostNodeConfig {
         })
 
         return root.toString(2)
+    }
+
+    private fun buildTailscaleClientDns(): JSONObject {
+        val dnsServers = JSONArray().apply {
+            put(JSONObject().apply {
+                put("type", "local")
+                put("tag", "dns-local")
+            })
+            put(JSONObject().apply {
+                put("type", "fakeip")
+                put("tag", "dns-fake")
+                put("inet4_range", "198.18.0.0/15")
+            })
+        }
+        val dnsRules = JSONArray().apply {
+            put(JSONObject().apply {
+                put("inbound", JSONArray().put("tun-in"))
+                put("query_type", JSONArray().put("A").put("AAAA"))
+                put("server", "dns-fake")
+                put("disable_cache", true)
+            })
+        }
+        return JSONObject().apply {
+            put("servers", dnsServers)
+            put("rules", dnsRules)
+            put("final", "dns-local")
+            put("strategy", "ipv4_only")
+            put("independent_cache", true)
+        }
     }
 
     fun generateWireGuardPrivateKey(): String = Curve25519.generatePrivateKey()
@@ -606,8 +625,54 @@ object HostNodeConfig {
                 }
             }
 
+            if (!tsEndpoint.optBoolean("advertise_exit_node", false)) {
+                val dnsObj = root.optJSONObject("dns")
+                val dnsServers = dnsObj?.optJSONArray("servers")
+                var hasFakeIp = false
+                if (dnsServers != null) {
+                    for (i in 0 until dnsServers.length()) {
+                        val srv = dnsServers.optJSONObject(i) ?: continue
+                        if (srv.optString("type") == "fakeip") {
+                            hasFakeIp = true
+                            break
+                        }
+                    }
+                }
+                if (!hasFakeIp) {
+                    root.put("dns", buildTailscaleClientDns())
+                }
+            }
+
             val route = root.optJSONObject("route") ?: JSONObject().also {
                 root.put("route", it)
+            }
+            if (!tsEndpoint.optBoolean("advertise_exit_node", false)) {
+                val rules = route.optJSONArray("rules") ?: JSONArray().also {
+                    route.put("rules", it)
+                }
+                var hasUdp443Reject = false
+                for (i in 0 until rules.length()) {
+                    val rule = rules.optJSONObject(i) ?: continue
+                    if (rule.optString("network") == "udp" && rule.optString("action") == "reject") {
+                        val ports = rule.optJSONArray("port")
+                        if (ports != null) {
+                            for (j in 0 until ports.length()) {
+                                if (ports.optInt(j) == 443) {
+                                    hasUdp443Reject = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    if (hasUdp443Reject) break
+                }
+                if (!hasUdp443Reject) {
+                    rules.put(JSONObject().apply {
+                        put("network", "udp")
+                        put("port", JSONArray().put(443))
+                        put("action", "reject")
+                    })
+                }
             }
             if (!route.has("auto_detect_interface")) {
                 route.put("auto_detect_interface", true)
