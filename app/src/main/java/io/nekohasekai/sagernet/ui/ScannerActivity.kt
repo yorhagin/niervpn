@@ -78,11 +78,11 @@ class ScannerActivity : ThemedActivity(),
                         )
                     }
                     val result = CodeUtils.parseCodeResult(bitmap)
-                    onMainDispatcher {
-                        onScanResultCallback(result, true)
-                    }
+                    importScannedText(result?.text)
                 }
-                finish()
+                onMainDispatcher {
+                    finish()
+                }
             } catch (e: Exception) {
                 Logs.w(e)
                 onMainDispatcher {
@@ -115,40 +115,48 @@ class ScannerActivity : ThemedActivity(),
 
     fun onScanResultCallback(result: Result?, multi: Boolean): Boolean {
         if (!multi && finished.getAndSet(true)) return true
-        if (!multi) finish()
         runOnDefaultDispatcher {
-            try {
-                val text = result?.text ?: throw Exception("QR code not found")
-                val results = RawUpdater.parseRaw(text)
-                if (!results.isNullOrEmpty()) {
-                    val currentGroupId = DataStore.selectedGroupForImport()
-                    if (DataStore.selectedGroup != currentGroupId) {
-                        DataStore.selectedGroup = currentGroupId
-                    }
-
-                    for (profile in results) {
-                        ProfileManager.createProfile(currentGroupId, profile)
-                        importedN.addAndGet(1)
-                    }
-                } else {
-                    onMainDispatcher {
-                        Toast.makeText(app, R.string.action_import_err, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            } catch (_: SubscriptionFoundException) {
+            importScannedText(result?.text)
+            if (!multi) {
                 onMainDispatcher {
-                    Toast.makeText(app, R.string.action_import_err, Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: Throwable) {
-                Logs.w(e)
-                onMainDispatcher {
-                    var text = getString(R.string.action_import_err)
-                    text += "\n" + e.readableMessage
-                    Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+                    if (!isFinishing) finish()
                 }
             }
         }
         return true
+    }
+
+    private suspend fun importScannedText(scannedText: String?) {
+        try {
+            val text = scannedText ?: throw Exception("QR code not found")
+            val results = RawUpdater.parseRaw(text)
+            if (!results.isNullOrEmpty()) {
+                val currentGroupId = DataStore.selectedGroupForImport()
+                if (DataStore.selectedGroup != currentGroupId) {
+                    DataStore.selectedGroup = currentGroupId
+                }
+
+                for (profile in results) {
+                    ProfileManager.createProfile(currentGroupId, profile)
+                    importedN.addAndGet(1)
+                }
+            } else {
+                onMainDispatcher {
+                    Toast.makeText(app, R.string.action_import_err, Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (_: SubscriptionFoundException) {
+            onMainDispatcher {
+                Toast.makeText(app, R.string.action_import_err, Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Throwable) {
+            Logs.w(e)
+            onMainDispatcher {
+                var text = getString(R.string.action_import_err)
+                text += "\n" + e.readableMessage
+                Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     /**

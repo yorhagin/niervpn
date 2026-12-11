@@ -1464,7 +1464,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                                 if (spec != null) {
                                     sheet.addAction(
                                         label = getString(R.string.host_show_client_config),
-                                        iconRes = R.drawable.ic_hardware_router
+                                        iconRes = R.drawable.ic_baseline_visibility_24
                                     ) {
                                         runOnIoDispatcher {
                                             val hostIp = UpnpPortMapper.fetchPublicIp()
@@ -1472,12 +1472,16 @@ class ConfigurationFragment @JvmOverloads constructor(
                                             val payload = HostNodeConfig.buildClientSharePayload(
                                                 spec, hostIp, currentName
                                             )
+                                            val qrPayload = HostNodeConfig.buildClientQrPayload(
+                                                spec, hostIp, currentName
+                                            )
                                             onMainDispatcher {
                                                 HostClientConfigSheet.show(
                                                     requireContext(),
                                                     currentName,
                                                     HostNodeConfig.displayType(spec),
-                                                    payload
+                                                    payload,
+                                                    qrPayload
                                                 )
                                             }
                                         }

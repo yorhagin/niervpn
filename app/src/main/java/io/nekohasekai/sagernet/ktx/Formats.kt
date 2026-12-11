@@ -15,6 +15,7 @@ import io.nekohasekai.sagernet.fmt.tuic.parseTuic
 import io.nekohasekai.sagernet.fmt.trojan_go.parseTrojanGo
 import io.nekohasekai.sagernet.fmt.v2ray.parseV2Ray
 import moe.matsuri.nb4a.proxy.anytls.parseAnytls
+import moe.matsuri.nb4a.proxy.host.HostNodeConfig
 import moe.matsuri.nb4a.utils.JavaUtil.gson
 import moe.matsuri.nb4a.utils.Util
 import okhttp3.HttpUrl
@@ -115,7 +116,14 @@ suspend fun parseProxies(text: String): List<AbstractBean> {
             throw SubscriptionFoundException(this)
         }
 
-        if (startsWith("sn://")) {
+        if (startsWith("nier-ts://")) {
+            Logs.d("Try parse nier-ts link: $this")
+            runCatching {
+                HostNodeConfig.parseNierTailscaleUri(this)?.let { entities.add(it) }
+            }.onFailure {
+                Logs.w(it)
+            }
+        } else if (startsWith("sn://")) {
             Logs.d("Try parse universal link: $this")
             runCatching {
                 entities.add(parseUniversal(this))

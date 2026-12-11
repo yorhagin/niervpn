@@ -1,5 +1,7 @@
 package moe.matsuri.nb4a.proxy.host
 
+import android.net.Uri
+import io.nekohasekai.sagernet.ktx.applyDefaultValues
 import io.nekohasekai.sagernet.ktx.urlSafe
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import okhttp3.HttpUrl
@@ -285,7 +287,24 @@ object HostNodeConfig {
             }
         }
 
+        val dnsServers = JSONArray().apply {
+            put(JSONObject().apply {
+                put("type", "local")
+                put("tag", "dns-local")
+            })
+            put(JSONObject().apply {
+                put("type", "udp")
+                put("tag", "dns-udp")
+                put("server", "1.1.1.1")
+            })
+        }
+        root.put("dns", JSONObject().apply {
+            put("servers", dnsServers)
+            put("final", "dns-local")
+        })
+
         val route = JSONObject().apply {
+            put("default_domain_resolver", "dns-local")
             put("final", "direct")
         }
         root.put("route", route)
@@ -352,26 +371,18 @@ object HostNodeConfig {
 
         val dnsServers = JSONArray().apply {
             put(JSONObject().apply {
+                put("type", "local")
                 put("tag", "dns-local")
-                put("address", "local")
-                put("detour", "direct")
             })
             put(JSONObject().apply {
+                put("type", "https")
                 put("tag", "dns-remote")
-                put("address", "https://1.1.1.1/dns-query")
-                put("address_resolver", "dns-local")
+                put("server", "1.1.1.1")
                 put("detour", "proxy")
-            })
-        }
-        val dnsRules = JSONArray().apply {
-            put(JSONObject().apply {
-                put("outbound", JSONArray().put("any"))
-                put("server", "dns-local")
             })
         }
         root.put("dns", JSONObject().apply {
             put("servers", dnsServers)
-            put("rules", dnsRules)
             put("final", "dns-remote")
         })
 
@@ -387,6 +398,7 @@ object HostNodeConfig {
         }
         root.put("route", JSONObject().apply {
             put("rules", routeRules)
+            put("default_domain_resolver", "dns-local")
             put("final", "proxy")
         })
 
@@ -472,6 +484,53 @@ object HostNodeConfig {
 
             PROTO_DIRECT -> "$cleanIp:${spec.port} -> ${spec.forwardHost}:${spec.forwardPort}"
             else -> "$cleanIp:${spec.port}"
+        }
+    }
+
+    fun buildClientQrPayload(
+        spec: HostNodeSpec,
+        hostIp: String,
+        profileName: String = "Nier Node"
+    ): String {
+        if (spec.protocol == PROTO_TAILSCALE) {
+            val hostname = spec.tsHostname.trim().ifBlank { "nier-exit-node" }
+            val tagName = profileName.trim().ifBlank { "Tailscale ($hostname)" }
+            return Uri.Builder()
+                .scheme("nier-ts")
+                .authority(hostname)
+                .apply {
+                    if (spec.tsAuthKey.isNotBlank()) appendQueryParameter("auth", spec.tsAuthKey.trim())
+                    if (spec.tsControlUrl.isNotBlank()) appendQueryParameter("ctrl", spec.tsControlUrl.trim())
+                    if (tagName.isNotBlank()) appendQueryParameter("name", tagName)
+                }
+                .build()
+                .toString()
+        }
+        return buildClientSharePayload(spec, hostIp, profileName)
+    }
+
+    fun parseNierTailscaleUri(raw: String): ConfigBean? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("nier-ts://")) return null
+        val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
+        val exitNode = parsed.host?.takeIf { it.isNotBlank() }
+            ?: parsed.authority?.substringBefore(":")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val auth = parsed.getQueryParameter("auth").orEmpty()
+        val ctrl = parsed.getQueryParameter("ctrl").orEmpty()
+        val profileName = parsed.getQueryParameter("name")?.takeIf { it.isNotBlank() }
+            ?: parsed.fragment?.takeIf { it.isNotBlank() }
+            ?: "Tailscale ($exitNode)"
+        val configJson = buildTailscaleClientConfig(
+            exitNode = exitNode,
+            authKey = auth,
+            controlUrl = ctrl
+        )
+        return ConfigBean().apply {
+            applyDefaultValues()
+            type = 0
+            name = profileName
+            config = configJson
         }
     }
 

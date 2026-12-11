@@ -22,7 +22,13 @@ import kotlin.math.roundToInt
  */
 object HostClientConfigSheet {
 
-    fun show(context: Context, title: String, subtitle: String, payload: String) {
+    fun show(
+        context: Context,
+        title: String,
+        subtitle: String,
+        payload: String,
+        qrPayload: String = payload
+    ) {
         val dialog = BottomSheetDialog(context)
         val binding = LayoutClientConfigSheetBinding.inflate(LayoutInflater.from(context))
         dialog.setContentView(binding.root)
@@ -32,7 +38,7 @@ object HostClientConfigSheet {
         binding.sheetSubtitle.isVisible = subtitle.isNotBlank()
         binding.configText.text = payload
 
-        val qrBitmap = renderQrBitmap(context, payload)
+        val qrBitmap = renderQrBitmap(context, qrPayload)
         if (qrBitmap != null) {
             binding.qrCard.isVisible = true
             binding.qrImage.setImageBitmap(qrBitmap)

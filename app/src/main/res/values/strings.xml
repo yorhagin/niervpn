@@ -652,8 +652,8 @@
     <string name="host_forward_port">Forward Target Port</string>
     <string name="host_copy_client">Copy Client Config</string>
     <string name="host_client_qr">Client QR</string>
-    <string name="host_show_client_config">👁 Show Client Config</string>
-    <string name="host_copy_config_btn">📋 Copy Config</string>
+    <string name="host_show_client_config">Show Client Config</string>
+    <string name="host_copy_config_btn">Copy Config</string>
     <string name="host_client_config_title">Client Config</string>
     <string name="proxy_chain_summary">Chain multiple proxies together for multi-hop routing</string>
     <string name="host_choose_subtitle">Choose how remote peers will reach this device</string>

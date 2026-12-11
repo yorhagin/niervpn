@@ -118,13 +118,16 @@ class HostNodeSettingsActivity : ThemedActivity() {
         binding.btnShowClientConfig.setOnClickListener {
             val spec = buildSpecFromInputs()
             val payload = buildSharePayload()
+            val bestHostIp = publicIp?.takeIf { it.isNotBlank() } ?: lanIp
             val title = binding.inputName.text?.toString()?.trim().orEmpty()
                 .ifBlank { HostNodeConfig.displayType(spec) }
+            val qrPayload = HostNodeConfig.buildClientQrPayload(spec, bestHostIp, title)
             HostClientConfigSheet.show(
                 this,
                 getString(R.string.host_client_config_title),
                 "$title • ${HostNodeConfig.displayType(spec)}",
-                payload
+                payload,
+                qrPayload
             )
         }
 

@@ -23,6 +23,7 @@ import libcore.Libcore
 import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
 import moe.matsuri.nb4a.proxy.config.ConfigBean
+import moe.matsuri.nb4a.proxy.host.HostNodeConfig
 import moe.matsuri.nb4a.utils.Util
 import org.ini4j.Ini
 import org.json.JSONArray
@@ -227,6 +228,13 @@ object RawUpdater : GroupUpdater() {
     suspend fun parseRaw(text: String, fileName: String = ""): List<AbstractBean>? {
 
         val proxies = mutableListOf<AbstractBean>()
+
+        val trimmed = text.trim()
+        if (trimmed.startsWith("nier-ts://")) {
+            HostNodeConfig.parseNierTailscaleUri(trimmed)?.let {
+                return listOf(it)
+            }
+        }
 
         if (text.contains("proxies:")) {
 

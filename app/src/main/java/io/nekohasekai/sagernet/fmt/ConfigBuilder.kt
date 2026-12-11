@@ -32,6 +32,7 @@ import moe.matsuri.nb4a.plugin.Plugins
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSBean
 import moe.matsuri.nb4a.proxy.anytls.buildSingBoxOutboundAnyTLSBean
 import moe.matsuri.nb4a.proxy.config.ConfigBean
+import moe.matsuri.nb4a.proxy.host.HostNodeConfig
 import moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSBean
 import moe.matsuri.nb4a.proxy.shadowtls.buildSingBoxOutboundShadowTLSBean
 import moe.matsuri.nb4a.utils.JavaUtil.gson
@@ -66,8 +67,14 @@ fun buildConfig(
     if (proxy.type == TYPE_CONFIG) {
         val bean = proxy.requireBean() as ConfigBean
         if (bean.type == 0) {
+            val effectiveConfig = if (HostNodeConfig.isHostNode(bean)) {
+                HostNodeConfig.parseSpec(bean)?.let { HostNodeConfig.buildSingBoxConfig(it) }
+                    ?: bean.config
+            } else {
+                bean.config
+            }
             return ConfigBuildResult(
-                bean.config,
+                effectiveConfig,
                 listOf(),
                 proxy.id, //
                 mapOf(TAG_PROXY to listOf(proxy)), //
