@@ -98,35 +98,10 @@ import java.util.concurrent.atomic.AtomicInteger
 
 enum class ProfileCategory { PRIVATE, PUBLIC, HOSTING }
 
-private fun isPrivateHostAddress(address: String): Boolean {
-    val raw = address.trim().removePrefix("[")
-    val host = (if (raw.contains("]")) raw.substringBefore("]") else raw.substringBefore(":"))
-        .trim()
-        .lowercase()
-    if (host.isEmpty()) return false
-    if (host == "localhost" || host.endsWith(".local") || host.endsWith(".ts.net")) return true
-    if (host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("127.")) return true
-    val parts = host.split(".")
-    if (parts.size == 4) {
-        val first = parts[0].toIntOrNull() ?: return false
-        val second = parts[1].toIntOrNull() ?: return false
-        if (first == 172 && second in 16..31) return true
-        if (first == 100 && second in 64..127) return true
-    }
-    return false
-}
-
 private fun classifyProfile(entity: ProxyEntity): ProfileCategory {
     if (entity.isHostNode()) return ProfileCategory.HOSTING
-    if (entity.isTailscalePeer() ||
-        entity.type == ProxyEntity.TYPE_WG ||
-        entity.type == ProxyEntity.TYPE_SSH ||
-        entity.type == ProxyEntity.TYPE_CHAIN ||
-        isPrivateHostAddress(entity.displayAddress())
-    ) {
-        return ProfileCategory.PRIVATE
-    }
-    return ProfileCategory.PUBLIC
+    if (entity.isPublicServer()) return ProfileCategory.PUBLIC
+    return ProfileCategory.PRIVATE
 }
 
 class ConfigurationFragment @JvmOverloads constructor(
@@ -315,7 +290,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         val group = DataStore.currentGroup()
         val sheet = ModernSheetMenu(ctx, getString(R.string.more_options))
 
-        sheet.addHeader(getString(R.string.group_order))
+        sheet.addHeader(getString(R.string.sort), R.drawable.ic_baseline_sort_24)
         fun setOrder(order: Int) {
             if (group.order == order) return
             runOnDefaultDispatcher {
@@ -1176,7 +1151,10 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
 
             override fun getItemViewType(position: Int): Int {
-                return if (displayRows[position] is DisplayRow.Header) 0 else 1
+                return when (val row = displayRows[position]) {
+                    is DisplayRow.Header -> 0
+                    is DisplayRow.Profile -> if (classifyProfile(row.entity) == ProfileCategory.PUBLIC) 2 else 1
+                }
             }
 
             override fun onCreateViewHolder(
@@ -1184,12 +1162,14 @@ class ConfigurationFragment @JvmOverloads constructor(
                 viewType: Int,
             ): RecyclerView.ViewHolder {
                 val inflater = LayoutInflater.from(parent.context)
-                return if (viewType == 0) {
-                    CategoryHeaderHolder(
+                return when (viewType) {
+                    0 -> CategoryHeaderHolder(
                         inflater.inflate(R.layout.layout_profile_category_header, parent, false)
                     )
-                } else {
-                    ConfigurationHolder(
+                    2 -> ConfigurationHolder(
+                        inflater.inflate(R.layout.layout_profile_public_row, parent, false)
+                    )
+                    else -> ConfigurationHolder(
                         inflater.inflate(R.layout.layout_profile, parent, false)
                     )
                 }
@@ -1499,16 +1479,46 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                 profileName.text = proxyEntity.displayName()
                 val isHost = proxyEntity.isHostNode()
+                val isChain = proxyEntity.type == ProxyEntity.TYPE_CHAIN
+                val isPublic = proxyEntity.isPublicServer()
                 profileRoleIcon.setImageResource(
-                    if (isHost) R.drawable.ic_hardware_router else R.drawable.baseline_public_24
+                    when {
+                        isHost -> R.drawable.ic_hardware_router
+                        isChain -> R.drawable.ic_baseline_shuffle_24
+                        else -> R.drawable.baseline_public_24
+                    }
                 )
                 profileRoleIcon.imageTintList = ColorStateList.valueOf(
                     requireContext().getColorAttr(
-                        if (isHost) R.attr.colorPrimary else android.R.attr.textColorSecondary
+                        if (isHost || isChain) R.attr.colorPrimary else android.R.attr.textColorSecondary
                     )
                 )
-                profileType.text = proxyEntity.displayType()
-                profileType.setTextColor(requireContext().getProtocolColor(proxyEntity.type))
+
+                val chainRoute = if (isChain) {
+                    proxyEntity.chainRouteSummary(
+                        adapter?.chainLookupCache?.takeIf { it.isNotEmpty() } ?: adapter?.configurationList
+                    )
+                } else {
+                    null
+                }
+                if (isChain && !chainRoute.isNullOrBlank()) {
+                    val sb = SpannableStringBuilder().apply {
+                        append(
+                            proxyEntity.displayType(),
+                            ForegroundColorSpan(requireContext().getProtocolColor(proxyEntity.type)),
+                            SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                        append(
+                            " • $chainRoute",
+                            ForegroundColorSpan(requireContext().getColorAttr(android.R.attr.textColorSecondary)),
+                            SPAN_EXCLUSIVE_EXCLUSIVE
+                        )
+                    }
+                    profileType.text = sb
+                } else {
+                    profileType.text = proxyEntity.displayType()
+                    profileType.setTextColor(requireContext().getProtocolColor(proxyEntity.type))
+                }
 
                 var rx = proxyEntity.rx
                 var tx = proxyEntity.tx
@@ -1519,7 +1529,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 }
 
                 val showTraffic = rx + tx != 0L
-                trafficText.isVisible = showTraffic
+                trafficText.isVisible = showTraffic && !isPublic
                 if (showTraffic) {
                     trafficText.text = view.context.getString(
                         R.string.traffic,
@@ -1528,24 +1538,22 @@ class ConfigurationFragment @JvmOverloads constructor(
                     )
                 }
 
-                val isChain = proxyEntity.type == ProxyEntity.TYPE_CHAIN
-                var address = if (isChain) {
-                    proxyEntity.chainRouteSummary(adapter?.chainLookupCache?.takeIf { it.isNotEmpty() } ?: adapter?.configurationList)
-                        ?: ""
-                } else {
-                    proxyEntity.displayAddress()
-                }
-                if (showTraffic && !isChain && address.length >= 30) {
+                var address = if (isChain) "" else proxyEntity.displayAddress()
+                if (showTraffic && address.length >= 30) {
                     address = address.substring(0, 27) + "..."
                 }
 
-                if (!isChain && (proxyEntity.requireBean().name.isBlank() || !pf.alwaysShowAddress)) {
+                if (!isPublic && (proxyEntity.requireBean().name.isBlank() || !pf.alwaysShowAddress)) {
                     address = ""
                 }
 
                 profileAddress.text = address
-                (trafficText.parent as View).isGone =
-                    (!showTraffic || proxyEntity.status <= 0) && address.isBlank()
+                if (isPublic) {
+                    profileAddress.isVisible = address.isNotBlank()
+                } else {
+                    (trafficText.parent as View).isGone =
+                        (!showTraffic || proxyEntity.status <= 0) && address.isBlank()
+                }
 
                 if (proxyEntity.status <= 0) {
                     if (showTraffic) {

@@ -11,6 +11,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -42,6 +43,7 @@ import io.nekohasekai.sagernet.ui.profile.TrojanSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.TuicSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.VMessSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.WireGuardSettingsActivity
+import moe.matsuri.nb4a.proxy.PublicProxyFetcher
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSSettingsActivity
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.proxy.config.ConfigSettingActivity
@@ -53,7 +55,7 @@ import java.util.zip.ZipInputStream
 
 class AddProfileActivity : ThemedActivity() {
 
-    private enum class Step { CHOOSE_MODE, CONNECT_PEER, HOST_NODE }
+    private enum class Step { CHOOSE_MODE, CONNECT_PEER, HOST_NODE, PUBLIC_LIST }
 
     private lateinit var binding: LayoutAddProfileBinding
     private var currentStep = Step.CHOOSE_MODE
@@ -76,13 +78,16 @@ class AddProfileActivity : ThemedActivity() {
                                 .let(cursor::getString)
                         }
                     val proxies = mutableListOf<AbstractBean>()
+                    val inPublicStep = currentStep == Step.PUBLIC_LIST
                     if (fileName != null && fileName.endsWith(".zip")) {
                         val zip = ZipInputStream(contentResolver.openInputStream(file)!!)
                         while (true) {
                             val entry = zip.nextEntry ?: break
                             if (entry.isDirectory) continue
                             val fileText = zip.bufferedReader().readText()
-                            RawUpdater.parseRaw(fileText, entry.name)?.let { proxies.addAll(it) }
+                            val parsed = RawUpdater.parseRaw(fileText, entry.name)
+                                ?: if (inPublicStep) PublicProxyFetcher.parseManualList(fileText) else null
+                            parsed?.let { proxies.addAll(it) }
                             zip.closeEntry()
                         }
                         zip.closeQuietly()
@@ -90,7 +95,9 @@ class AddProfileActivity : ThemedActivity() {
                         val fileText = contentResolver.openInputStream(file)!!.use {
                             it.bufferedReader().readText()
                         }
-                        RawUpdater.parseRaw(fileText, fileName ?: "")?.let { proxies.addAll(it) }
+                        val parsed = RawUpdater.parseRaw(fileText, fileName ?: "")
+                            ?: if (inPublicStep) PublicProxyFetcher.parseManualList(fileText) else null
+                        parsed?.let { proxies.addAll(it) }
                     }
                     if (proxies.isEmpty()) {
                         onMainDispatcher {
@@ -101,7 +108,7 @@ class AddProfileActivity : ThemedActivity() {
                             ).show()
                         }
                     } else {
-                        importProxies(proxies)
+                        importProxies(proxies, forcePublic = inPublicStep)
                     }
                 } catch (_: SubscriptionFoundException) {
                     onMainDispatcher {
@@ -145,16 +152,20 @@ class AddProfileActivity : ThemedActivity() {
             }
         }
 
-        binding.cardConnectPeer.setOnClickListener {
+        binding.rowConnectPeer.setOnClickListener {
             showConnectPeerStep()
         }
 
-        binding.cardHostNode.setOnClickListener {
+        binding.rowHostNode.setOnClickListener {
             showHostNodeStep()
         }
 
-        binding.cardProxyChain.setOnClickListener {
+        binding.rowProxyChain.setOnClickListener {
             childProfileLauncher.launch(Intent(this, ChainSettingsActivity::class.java))
+        }
+
+        binding.rowImportPublicList.setOnClickListener {
+            showPublicListStep()
         }
 
         val launchHost: (String) -> Unit = { protocol ->
@@ -162,9 +173,9 @@ class AddProfileActivity : ThemedActivity() {
                 putExtra(HostNodeSettingsActivity.EXTRA_HOST_PROTOCOL, protocol)
             })
         }
-        binding.cardHostTailscale.setOnClickListener { launchHost(HostNodeConfig.PROTO_TAILSCALE) }
-        binding.cardHostRelay.setOnClickListener { launchHost(HostNodeConfig.PROTO_RELAY) }
-        binding.cardHostDirect.setOnClickListener { launchHost(HostNodeConfig.PROTO_WIREGUARD) }
+        binding.rowHostTailscale.setOnClickListener { launchHost(HostNodeConfig.PROTO_TAILSCALE) }
+        binding.rowHostRelay.setOnClickListener { launchHost(HostNodeConfig.PROTO_RELAY) }
+        binding.rowHostDirect.setOnClickListener { launchHost(HostNodeConfig.PROTO_WIREGUARD) }
 
         binding.rowScanQr.setOnClickListener {
             childProfileLauncher.launch(Intent(this, ScannerActivity::class.java))
@@ -178,6 +189,7 @@ class AddProfileActivity : ThemedActivity() {
             importFile.launch("*/*")
         }
 
+        setupPublicListStep()
         populateProtocolGrid()
         showChooseModeStep()
     }
@@ -188,6 +200,7 @@ class AddProfileActivity : ThemedActivity() {
         binding.stepChooseMode.isVisible = true
         binding.stepConnectPeer.isVisible = false
         binding.stepHostNode.isVisible = false
+        binding.stepPublicList.isVisible = false
     }
 
     private fun showConnectPeerStep() {
@@ -196,6 +209,7 @@ class AddProfileActivity : ThemedActivity() {
         binding.stepChooseMode.isVisible = false
         binding.stepConnectPeer.isVisible = true
         binding.stepHostNode.isVisible = false
+        binding.stepPublicList.isVisible = false
     }
 
     private fun showHostNodeStep() {
@@ -204,6 +218,105 @@ class AddProfileActivity : ThemedActivity() {
         binding.stepChooseMode.isVisible = false
         binding.stepConnectPeer.isVisible = false
         binding.stepHostNode.isVisible = true
+        binding.stepPublicList.isVisible = false
+    }
+
+    private fun showPublicListStep() {
+        currentStep = Step.PUBLIC_LIST
+        supportActionBar?.setTitle(R.string.import_public_list)
+        binding.stepChooseMode.isVisible = false
+        binding.stepConnectPeer.isVisible = false
+        binding.stepHostNode.isVisible = false
+        binding.stepPublicList.isVisible = true
+    }
+
+    private fun selectedPublicProto(): String = when (binding.publicProtoChips.checkedChipId) {
+        R.id.chip_public_http -> "http"
+        R.id.chip_public_https -> "https"
+        R.id.chip_public_socks4 -> "socks4"
+        R.id.chip_public_all -> "all"
+        else -> "socks5"
+    }
+
+    private fun setupPublicListStep() {
+        binding.btnFetchProxifly.setOnClickListener {
+            val proto = selectedPublicProto()
+            val country = binding.inputPublicCountry.text?.toString()?.trim().orEmpty()
+            val limit = binding.inputPublicLimit.text?.toString()?.toIntOrNull()?.coerceIn(1, 200) ?: 30
+            binding.btnFetchProxifly.isEnabled = false
+            binding.btnFetchProxifly.setText(R.string.public_fetching)
+            runOnDefaultDispatcher {
+                try {
+                    val proxies = PublicProxyFetcher.fetchFromProxifly(proto, country, limit)
+                    if (proxies.isEmpty()) {
+                        onMainDispatcher {
+                            binding.btnFetchProxifly.isEnabled = true
+                            binding.btnFetchProxifly.setText(R.string.public_fetch_proxifly)
+                            Toast.makeText(
+                                this@AddProfileActivity,
+                                R.string.no_proxies_found,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    } else {
+                        importProxies(proxies, forcePublic = true)
+                    }
+                } catch (e: Exception) {
+                    Logs.w(e)
+                    onMainDispatcher {
+                        binding.btnFetchProxifly.isEnabled = true
+                        binding.btnFetchProxifly.setText(R.string.public_fetch_proxifly)
+                        Toast.makeText(
+                            this@AddProfileActivity,
+                            e.readableMessage,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+
+        binding.btnImportPublicManual.setOnClickListener {
+            val raw = binding.inputPublicManual.text?.toString().orEmpty()
+            if (raw.isBlank()) {
+                Toast.makeText(this, R.string.no_proxies_found, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val proto = selectedPublicProto()
+            val limit = binding.inputPublicLimit.text?.toString()?.toIntOrNull()?.coerceIn(1, 200) ?: 200
+            binding.btnImportPublicManual.isEnabled = false
+            runOnDefaultDispatcher {
+                try {
+                    val proxies = PublicProxyFetcher.parseManualList(raw, proto, limit)
+                    if (proxies.isEmpty()) {
+                        onMainDispatcher {
+                            binding.btnImportPublicManual.isEnabled = true
+                            Toast.makeText(
+                                this@AddProfileActivity,
+                                R.string.no_proxies_found,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    } else {
+                        importProxies(proxies, forcePublic = true)
+                    }
+                } catch (e: Exception) {
+                    Logs.w(e)
+                    onMainDispatcher {
+                        binding.btnImportPublicManual.isEnabled = true
+                        Toast.makeText(
+                            this@AddProfileActivity,
+                            e.readableMessage,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+
+        binding.btnImportPublicFile.setOnClickListener {
+            importFile.launch("*/*")
+        }
     }
 
     private fun populateProtocolGrid() {
@@ -263,6 +376,8 @@ class AddProfileActivity : ThemedActivity() {
         val margin = (4 * dp).toInt()
         val padH = (12 * dp).toInt()
         val padV = (13 * dp).toInt()
+        val strokeClr = ContextCompat.getColor(this, R.color.app_card_stroke)
+        val strokePx = (1 * dp).toInt().coerceAtLeast(1)
 
         binding.protocolGrid.removeAllViews()
         for ((index, pair) in protocols.withIndex()) {
@@ -270,7 +385,10 @@ class AddProfileActivity : ThemedActivity() {
             val card = MaterialCardView(this).apply {
                 isClickable = true
                 isFocusable = true
-                cardElevation = 2f * dp
+                cardElevation = 0f
+                radius = 10f * dp
+                strokeWidth = strokePx
+                strokeColor = strokeClr
                 layoutParams = GridLayout.LayoutParams(
                     GridLayout.spec(index / 2),
                     GridLayout.spec(index % 2, 1f)
@@ -416,10 +534,11 @@ class AddProfileActivity : ThemedActivity() {
         }
     }
 
-    private suspend fun importProxies(proxies: List<AbstractBean>) {
+    private suspend fun importProxies(proxies: List<AbstractBean>, forcePublic: Boolean = false) {
         val targetId = DataStore.selectedGroupForImport()
+        val isPublic = forcePublic || proxies.size > 1
         for (proxy in proxies) {
-            ProfileManager.createProfile(targetId, proxy)
+            ProfileManager.createProfile(targetId, proxy, isPublic = isPublic)
         }
         onMainDispatcher {
             DataStore.editingGroup = targetId

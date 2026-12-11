@@ -1,12 +1,10 @@
 package io.nekohasekai.sagernet.ui
 
-import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
-import androidx.core.app.ActivityCompat
 import androidx.preference.*
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.Key
@@ -15,12 +13,9 @@ import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.preference.EditTextPreferenceModifiers
 import io.nekohasekai.sagernet.ktx.*
-import io.nekohasekai.sagernet.utils.Theme
 import moe.matsuri.nb4a.ui.*
 
 class SettingsPreferenceFragment : PreferenceFragmentCompat() {
-
-    private lateinit var isProxyApps: SwitchPreference
 
     private lateinit var globalCustomConfig: EditConfigPreference
 
@@ -41,66 +36,15 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         DataStore.initGlobal()
         addPreferencesFromResource(R.xml.global_preferences)
 
-        val appTheme = findPreference<ColorPickerPreference>(Key.APP_THEME)!!
-        appTheme.isEnabled = !DataStore.materialYou
-        appTheme.setOnPreferenceChangeListener { _, newTheme ->
-            if (DataStore.serviceState.started) {
-                SagerNet.reloadService()
-            }
-            val theme = Theme.getTheme(newTheme as Int)
-            app.setTheme(theme)
-            requireActivity().apply {
-                setTheme(theme)
-                ActivityCompat.recreate(this)
-            }
+        findPreference<Preference>("open_route")?.setOnPreferenceClickListener {
+            (activity as? MainActivity)?.openSettingsSubPage(RouteFragment(), addToBackStack = true)
+            true
+        }
+        findPreference<Preference>("open_tools")?.setOnPreferenceClickListener {
+            (activity as? MainActivity)?.openSettingsSubPage(ToolsFragment(), addToBackStack = true)
             true
         }
 
-        val materialYou = findPreference<SwitchPreference>(Key.MATERIAL_YOU)!!
-        val materialYouPalette = findPreference<SimpleMenuPreference>(Key.MATERIAL_YOU_PALETTE)!!
-        materialYouPalette.isEnabled = DataStore.materialYou
-        materialYou.setOnPreferenceChangeListener { _, newValue ->
-            val enabled = newValue as Boolean
-            appTheme.isEnabled = !enabled
-            materialYouPalette.isEnabled = enabled
-            if (DataStore.serviceState.started) {
-                SagerNet.reloadService()
-            }
-            val theme = if (enabled) {
-                Theme.getDynamicTheme(DataStore.materialYouPalette)
-            } else {
-                Theme.getTheme(DataStore.appTheme)
-            }
-            app.setTheme(theme)
-            requireActivity().apply {
-                setTheme(theme)
-                ActivityCompat.recreate(this)
-            }
-            true
-        }
-
-        materialYouPalette.setOnPreferenceChangeListener { _, newValue ->
-            val palette = (newValue as String).toIntOrNull() ?: 0
-            if (DataStore.materialYou) {
-                if (DataStore.serviceState.started) {
-                    SagerNet.reloadService()
-                }
-                val theme = Theme.getDynamicTheme(palette)
-                app.setTheme(theme)
-                requireActivity().apply {
-                    setTheme(theme)
-                    ActivityCompat.recreate(this)
-                }
-            }
-            true
-        }
-
-        val nightTheme = findPreference<SimpleMenuPreference>(Key.NIGHT_THEME)!!
-        nightTheme.setOnPreferenceChangeListener { _, newTheme ->
-            Theme.currentNightMode = (newTheme as String).toInt()
-            Theme.applyNightTheme()
-            true
-        }
         val mixedPort = findPreference<EditTextPreference>(Key.MIXED_PORT)!!
         val serviceMode = findPreference<Preference>(Key.SERVICE_MODE)!!
         val allowAccess = findPreference<Preference>(Key.ALLOW_ACCESS)!!
@@ -156,12 +100,6 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         if (Build.VERSION.SDK_INT < 28) {
             metedNetwork.remove()
         }
-        isProxyApps = findPreference(Key.PROXY_APPS)!!
-        isProxyApps.setOnPreferenceChangeListener { _, newValue ->
-            startActivity(Intent(activity, AppManagerActivity::class.java))
-            if (newValue as Boolean) DataStore.dirty = true
-            newValue
-        }
 
         val profileTrafficStatistics =
             findPreference<SwitchPreference>(Key.PROFILE_TRAFFIC_STATISTICS)!!
@@ -209,9 +147,6 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
     override fun onResume() {
         super.onResume()
 
-        if (::isProxyApps.isInitialized) {
-            isProxyApps.isChecked = DataStore.proxyApps
-        }
         if (::globalCustomConfig.isInitialized) {
             globalCustomConfig.notifyChanged()
         }

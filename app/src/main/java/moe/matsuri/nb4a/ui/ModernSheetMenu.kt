@@ -24,7 +24,7 @@ import io.nekohasekai.sagernet.ktx.getColorAttr
 class ModernSheetMenu(private val context: Context, private val title: CharSequence? = null) {
 
     sealed class Entry {
-        data class Header(val title: CharSequence) : Entry()
+        data class Header(val title: CharSequence, @DrawableRes val iconRes: Int = 0) : Entry()
         data class Action(
             val label: CharSequence,
             @DrawableRes val iconRes: Int = 0,
@@ -36,8 +36,8 @@ class ModernSheetMenu(private val context: Context, private val title: CharSeque
 
     private val entries = mutableListOf<Entry>()
 
-    fun addHeader(title: CharSequence): ModernSheetMenu {
-        entries.add(Entry.Header(title))
+    fun addHeader(title: CharSequence, @DrawableRes iconRes: Int = 0): ModernSheetMenu {
+        entries.add(Entry.Header(title, iconRes))
         return this
     }
 
@@ -113,14 +113,41 @@ class ModernSheetMenu(private val context: Context, private val title: CharSeque
                         }
                         listContainer.addView(divider)
                     }
-                    val headerView = TextView(context).apply {
-                        text = entry.title
-                        textSize = 14f
-                        setTypeface(typeface, Typeface.BOLD)
-                        setTextColor(primaryColor)
-                        setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (6 * dp).toInt())
+                    if (entry.iconRes != 0) {
+                        val headerRow = LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (6 * dp).toInt())
+                        }
+                        val headerIcon = ImageView(context).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                (18 * dp).toInt(),
+                                (18 * dp).toInt()
+                            ).apply {
+                                marginEnd = (10 * dp).toInt()
+                            }
+                            setImageResource(entry.iconRes)
+                            imageTintList = ColorStateList.valueOf(primaryColor)
+                        }
+                        val headerView = TextView(context).apply {
+                            text = entry.title
+                            textSize = 14f
+                            setTypeface(typeface, Typeface.BOLD)
+                            setTextColor(primaryColor)
+                        }
+                        headerRow.addView(headerIcon)
+                        headerRow.addView(headerView)
+                        listContainer.addView(headerRow)
+                    } else {
+                        val headerView = TextView(context).apply {
+                            text = entry.title
+                            textSize = 14f
+                            setTypeface(typeface, Typeface.BOLD)
+                            setTextColor(primaryColor)
+                            setPadding((20 * dp).toInt(), (10 * dp).toInt(), (20 * dp).toInt(), (6 * dp).toInt())
+                        }
+                        listContainer.addView(headerView)
                     }
-                    listContainer.addView(headerView)
                     prevWasAction = false
                 }
 

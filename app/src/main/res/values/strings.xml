@@ -173,8 +173,8 @@
         productive. If the server does not support it, you will not be able to access the Internet.</string>
     <string name="mux_concurrency">Mux Concurrent Connections</string>
     <string name="tcp_keep_alive_interval">TCP keep active packet delivery interval</string>
-    <string name="proxied_apps">Apps VPN mode</string>
-    <string name="proxied_apps_summary">Configure VPN mode for selected apps</string>
+    <string name="proxied_apps">Bypass Apps</string>
+    <string name="proxied_apps_summary">Choose which apps bypass or use the VPN</string>
     <string name="on">On</string>
     <string name="off">Off</string>
     <string name="search_apps">Search…</string>
@@ -605,7 +605,7 @@
     <string name="home_disconnect">Disconnect</string>
     <string name="home_test_ping">Test</string>
     <string name="advanced_settings">Advanced Settings</string>
-    <string name="settings_advanced_summary">Theme, Material You, DNS, keepalive &amp; VPN options</string>
+    <string name="settings_advanced_summary">Route, Tools, DNS, keepalive &amp; engine options</string>
     <string name="settings_route_summary">Routing rules &amp; GeoIP / Geosite assets</string>
     <string name="settings_log_summary">View and export runtime logs</string>
     <string name="settings_tools_summary">STUN NAT test &amp; backup / restore</string>
@@ -613,9 +613,9 @@
     <string name="disconnect_before_edit">Please disconnect the active profile first</string>
     <string name="add_profile_subtitle">Choose how you want to set up this profile</string>
     <string name="connect_to_peer">Connect to a Peer</string>
-    <string name="connect_to_peer_summary">Import a server link, scan QR code, or configure a client profile manually</string>
+    <string name="connect_to_peer_summary">QR, link, file, or manual config</string>
     <string name="host_a_node">Host a Node</string>
-    <string name="host_a_node_summary">Host via Tailscale, VPS Reverse Relay, WireGuard, SOCKS5, HTTP, or Direct Relay</string>
+    <string name="host_a_node_summary">Tailscale, Reverse Relay, or Direct</string>
     <string name="quick_import">Quick Import</string>
     <string name="manual_setup">Manual Setup</string>
     <string name="role_host">HOST</string>
@@ -656,7 +656,7 @@
     <string name="host_show_client_config">Show Client Config</string>
     <string name="host_copy_config_btn">Copy Config</string>
     <string name="host_client_config_title">Client Config</string>
-    <string name="proxy_chain_summary">Chain multiple proxies together for multi-hop routing</string>
+    <string name="proxy_chain_summary">Multi-hop routing across servers</string>
     <string name="host_choose_subtitle">Choose how remote peers will reach this device</string>
     <string name="host_mode_tailscale">Tailscale / Headscale Exit Node</string>
     <string name="host_mode_tailscale_summary">Cross-country exit node through any Wi-Fi NAT or 4G/5G CGNAT</string>
@@ -682,4 +682,18 @@
     <string name="chain_hop_last">Last (Exit)</string>
     <string name="chain_hop_middle">Hop</string>
     <string name="chain_order_hint">Traffic flows top to bottom (First → Last)</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_vpn">VPN</string>
+    <string name="settings_section_more">More</string>
+    <string name="settings_section_tools">Routing &amp; Tools</string>
+    <string name="sort">Sort</string>
+    <string name="import_public_list">Import Public List</string>
+    <string name="import_public_list_summary">Proxifly live feed or manual list</string>
+    <string name="chain_add_server">Add Server</string>
+    <string name="public_fetch_proxifly">Fetch from Proxifly</string>
+    <string name="public_fetching">Fetching proxies…</string>
+    <string name="public_manual_hint">Paste proxy links or host:port lines (one per line), or a list URL</string>
+    <string name="public_country_hint">Country (optional, e.g. US)</string>
+    <string name="public_limit_hint">Max count</string>
+    <string name="public_import_manual">Import Manual List</string>
 </resources>

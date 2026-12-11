@@ -228,8 +228,13 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         val loc = lastLocation
         if (selected != null) {
             val isHost = selected.isHostNode()
+            val isChain = selected.type == ProxyEntity.TYPE_CHAIN
             b.selectedProfileIcon.setImageResource(
-                if (isHost) R.drawable.ic_hardware_router else R.drawable.baseline_public_24
+                when {
+                    isHost -> R.drawable.ic_hardware_router
+                    isChain -> R.drawable.ic_baseline_shuffle_24
+                    else -> R.drawable.baseline_public_24
+                }
             )
             b.selectedProfileName.text = selected.displayName()
             val parts = mutableListOf(selected.displayType())
@@ -576,13 +581,18 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             fun bind(entity: ProxyEntity) {
                 val isSelected = entity.id == DataStore.selectedProxy
                 val isHost = entity.isHostNode()
+                val isChain = entity.type == ProxyEntity.TYPE_CHAIN
                 val ctx = itemBinding.root.context
                 itemBinding.locationName.text = entity.displayName()
                 itemBinding.locationIcon.setImageResource(
-                    if (isHost) R.drawable.ic_hardware_router else R.drawable.baseline_public_24
+                    when {
+                        isHost -> R.drawable.ic_hardware_router
+                        isChain -> R.drawable.ic_baseline_shuffle_24
+                        else -> R.drawable.baseline_public_24
+                    }
                 )
                 itemBinding.locationIcon.imageTintList = ColorStateList.valueOf(
-                    ctx.getColorAttr(if (isHost) R.attr.colorPrimary else R.attr.primaryOrTextSecondary)
+                    ctx.getColorAttr(if (isHost || isChain) R.attr.colorPrimary else R.attr.primaryOrTextSecondary)
                 )
                 val chainSummary = if (entity.type == ProxyEntity.TYPE_CHAIN) {
                     entity.chainRouteSummary(allProfilesMap)

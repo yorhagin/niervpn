@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -18,55 +19,62 @@
         android:id="@+id/chain_route_banner"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingLeft="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="20dp"
         android:paddingTop="10dp"
-        android:paddingRight="16dp"
+        android:paddingRight="20dp"
         android:paddingBottom="10dp"
         android:visibility="gone">
 
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_baseline_shuffle_24"
+            app:tint="?attr/colorPrimary" />
+
         <TextView
             android:id="@+id/chain_route_summary"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="?attr/primaryOrTextPrimary"
-            android:textSize="14sp"
+            android:textColor="?android:textColorPrimary"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/chain_route_hint"
-            android:layout_width="match_parent"
+            android:id="@+id/chain_hop_count"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:text="@string/chain_order_hint"
+            android:layout_marginStart="8dp"
             android:textColor="?android:textColorSecondary"
             android:textSize="12sp" />
 
     </LinearLayout>
 
-    <LinearLayout
+    <View
         android:id="@+id/list_cell"
         android:layout_width="match_parent"
-        android:layout_height="0.5dp"
-        android:background="@android:color/darker_gray"
-        android:orientation="horizontal" />
+        android:layout_height="1dp"
+        android:background="@color/app_card_stroke" />
 
     <com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView
         android:id="@+id/configuration_list"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
-        android:scrollbarSize="0dp"
-        android:padding="4dp"
         android:overScrollMode="never"
+        android:paddingTop="4dp"
+        android:paddingBottom="24dp"
+        android:scrollbarSize="0dp"
         app:fastScrollAutoHide="true"
         app:fastScrollPopupTextColor="?colorPrimary"
         app:fastScrollThumbColor="?colorPrimary"
         app:fastScrollThumbInactiveColor="?colorPrimary"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior">
-
-    </com.simplecityapps.recyclerview_fastscroll.views.FastScrollRecyclerView>
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
 </LinearLayout>

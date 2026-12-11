@@ -27,6 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentManager
 import androidx.preference.PreferenceDataStore
 import androidx.transition.TransitionManager
 import androidx.viewpager2.adapter.FragmentStateAdapter
@@ -122,7 +123,7 @@ class MainActivity : ThemedActivity(),
         onBackPressedDispatcher.addCallback {
             when {
                 binding.fragmentHolder.isVisible -> {
-                    displayFragmentWithId(R.id.nav_settings)
+                    navigateBackFromSubPage()
                 }
 
                 binding.mainPager.currentItem == 0 -> {
@@ -305,16 +306,25 @@ class MainActivity : ThemedActivity(),
     }
 
     @SuppressLint("CommitTransaction")
-    fun displayFragment(fragment: ToolbarFragment) {
+    fun displayFragment(fragment: ToolbarFragment, addToBackStack: Boolean = false) {
         binding.fragmentHolder.isVisible = true
         binding.floatingNav.isVisible = false
         binding.mainPager.isUserInputEnabled = false
-        supportFragmentManager.beginTransaction()
+        val tx = supportFragmentManager.beginTransaction()
             .replace(R.id.fragment_holder, fragment)
-            .commitAllowingStateLoss()
+        if (addToBackStack) {
+            tx.addToBackStack(null)
+        }
+        tx.commitAllowingStateLoss()
     }
 
     private fun closeSettingsSubPage() {
+        if (supportFragmentManager.backStackEntryCount > 0) {
+            supportFragmentManager.popBackStackImmediate(
+                null,
+                FragmentManager.POP_BACK_STACK_INCLUSIVE
+            )
+        }
         val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
         if (current != null) {
             supportFragmentManager.beginTransaction()
@@ -326,12 +336,20 @@ class MainActivity : ThemedActivity(),
         binding.floatingNav.isVisible = true
     }
 
-    fun openSettingsSubPage(fragment: ToolbarFragment) {
+    fun navigateBackFromSubPage() {
+        if (supportFragmentManager.backStackEntryCount > 0) {
+            supportFragmentManager.popBackStack()
+        } else {
+            displayFragmentWithId(R.id.nav_settings)
+        }
+    }
+
+    fun openSettingsSubPage(fragment: ToolbarFragment, addToBackStack: Boolean = false) {
         selectedNavId = R.id.nav_settings
         if (binding.mainPager.currentItem != 2) {
             binding.mainPager.setCurrentItem(2, false)
         }
-        displayFragment(fragment)
+        displayFragment(fragment, addToBackStack)
     }
 
     fun displayFragmentWithId(@IdRes id: Int): Boolean {

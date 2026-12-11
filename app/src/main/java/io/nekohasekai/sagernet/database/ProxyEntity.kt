@@ -98,6 +98,8 @@ data class ProxyEntity(
 
         const val TYPE_CHAIN = 8
 
+        const val TAG_PUBLIC_SERVER = "nier_public"
+
         val chainName by lazy { app.getString(R.string.proxy_chain) }
 
         @JvmField
@@ -215,6 +217,8 @@ data class ProxyEntity(
     }
 
     fun isTailscalePeer(): Boolean = type == TYPE_CONFIG && HostNodeConfig.isTailscalePeer(configBean)
+
+    fun isPublicServer(): Boolean = uuid == TAG_PUBLIC_SERVER
 
     fun chainRouteSummary(cachedProfiles: Map<Long, ProxyEntity>? = null): String? {
         if (type != TYPE_CHAIN) return null

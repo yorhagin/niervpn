@@ -1,15 +1,14 @@
 package io.nekohasekai.sagernet.ui
 
 import android.annotation.SuppressLint
-import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
-import android.text.SpannableString
+import android.text.SpannableStringBuilder
 import android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
 import android.text.style.ForegroundColorSpan
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.doOnLayout
@@ -37,6 +36,10 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
 
         binding = LayoutLogcatBinding.bind(view)
 
+        binding.termDotRed.background = circleDot(0xFFE06C75.toInt())
+        binding.termDotYellow.background = circleDot(0xFFE5C07B.toInt())
+        binding.termDotGreen.background = circleDot(0xFF98C379.toInt())
+
         if (Build.VERSION.SDK_INT >= 23) {
             binding.textview.breakStrategy = 0 // simple
         }
@@ -46,39 +49,46 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         reloadSession()
     }
 
-    private fun getColorForLine(line: String): ForegroundColorSpan {
-        var color = ForegroundColorSpan(Color.GRAY)
-        when {
-            line.contains("INFO[") || line.contains(" [Info]") -> {
-                color = ForegroundColorSpan((0xFF86C166).toInt())
-            }
+    private fun circleDot(color: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+    }
 
-            line.contains("ERROR[") || line.contains(" [Error]") -> {
-                color = ForegroundColorSpan(Color.RED)
-            }
-
-            line.contains("WARN[") || line.contains(" [Warning]") -> {
-                color = ForegroundColorSpan(Color.RED)
-            }
+    private fun colorForLine(line: String): Int {
+        return when {
+            line.startsWith("$ ") -> 0xFF61AFEF.toInt()
+            line.contains("ERROR[") || line.contains("FATAL[") || line.contains(" [Error]") -> 0xFFE06C75.toInt()
+            line.contains("WARN[") || line.contains(" [Warning]") -> 0xFFE5C07B.toInt()
+            line.contains("INFO[") || line.contains(" [Info]") -> 0xFF98C379.toInt()
+            line.contains("DEBUG[") || line.contains("TRACE[") -> 0xFF56B6C2.toInt()
+            else -> 0xFFD0D7DE.toInt()
         }
-        return color
     }
 
     private fun reloadSession() {
-        val span = SpannableString(
-            String(SendLog.getNekoLog(50 * 1024))
-        )
+        val raw = String(SendLog.getNekoLog(50 * 1024))
+        val promptLine = "$ journalctl -u niervpn --no-pager\n"
+        val combined = if (raw.isBlank()) "$promptLine(no log output yet)\n" else "$promptLine$raw"
+        val span = SpannableStringBuilder(combined)
         var offset = 0
-        for (line in span.lines()) {
-            val color = getColorForLine(line)
+        var lineCount = 0
+        for (line in combined.lines()) {
+            val end = offset + line.length
             span.setSpan(
-                color, offset, offset + line.length, SPAN_EXCLUSIVE_EXCLUSIVE
+                ForegroundColorSpan(colorForLine(line)),
+                offset,
+                end,
+                SPAN_EXCLUSIVE_EXCLUSIVE
             )
-            offset += line.length + 1
+            offset = end + 1
+            if (line.isNotBlank() && !line.startsWith("$ ")) {
+                lineCount++
+            }
         }
         binding.textview.text = span
+        binding.logLineCount.text = "$lineCount lines"
+        binding.logFooterInfo.text = if (raw.isNotEmpty()) "${raw.length / 1024} KB" else "empty"
         binding.textview.clearFocus()
-        // 等 textview 完成最终 layout 再滚动到底部
         binding.textview.doOnLayout {
             binding.scroolview.scrollTo(0, binding.textview.height)
         }
@@ -98,10 +108,11 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
                         return@runOnDefaultDispatcher
                     }
                     onMainDispatcher {
-                        binding.textview.text = ""
+                        binding.textview.text = "$ clear\n"
+                        binding.logLineCount.text = "0 lines"
+                        binding.logFooterInfo.text = "empty"
                     }
                 }
-
             }
 
             R.id.action_send_logcat -> {
@@ -117,5 +128,4 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         }
         return true
     }
-
 }
