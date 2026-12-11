@@ -96,7 +96,7 @@ class QRCodeDialog() : DialogFragment() {
         }
     } catch (e: WriterException) {
         Logs.w(e)
-        (activity as MainActivity).snackbar(e.readableMessage).show()
+        (activity as? MainActivity)?.snackbar(e.readableMessage)?.show()
         dismiss()
         null
     }

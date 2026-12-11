@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.ui
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
@@ -63,6 +64,7 @@ import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.ktx.onMainDispatcher
 import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
+import io.nekohasekai.sagernet.ktx.runOnIoDispatcher
 import io.nekohasekai.sagernet.ktx.runOnMainDispatcher
 import io.nekohasekai.sagernet.ktx.scrollTo
 import io.nekohasekai.sagernet.ktx.showAllowingStateLoss
@@ -83,6 +85,7 @@ import kotlinx.coroutines.sync.withLock
 import moe.matsuri.nb4a.Protocols
 import moe.matsuri.nb4a.Protocols.getProtocolColor
 import moe.matsuri.nb4a.proxy.host.HostNodeConfig
+import moe.matsuri.nb4a.proxy.host.UpnpPortMapper
 import moe.matsuri.nb4a.ui.ConnectionTestNotification
 import moe.matsuri.nb4a.ui.ModernSheetMenu
 import okhttp3.internal.closeQuietly
@@ -1264,8 +1267,8 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             lateinit var entity: ProxyEntity
 
+            val profileRoleIcon: ImageView = view.findViewById(R.id.profile_role_icon)
             val profileName: TextView = view.findViewById(R.id.profile_name)
-            val profileRoleBadge: TextView = view.findViewById(R.id.profile_role_badge)
             val profileType: TextView = view.findViewById(R.id.profile_type)
             val profileAddress: TextView = view.findViewById(R.id.profile_address)
             val profileStatus: TextView = view.findViewById(R.id.profile_status)
@@ -1321,8 +1324,10 @@ class ConfigurationFragment @JvmOverloads constructor(
 
                 profileName.text = proxyEntity.displayName()
                 val isHost = proxyEntity.isHostNode()
-                profileRoleBadge.setText(if (isHost) R.string.role_host else R.string.role_connect)
-                profileRoleBadge.setTextColor(
+                profileRoleIcon.setImageResource(
+                    if (isHost) R.drawable.ic_hardware_router else R.drawable.baseline_public_24
+                )
+                profileRoleIcon.imageTintList = ColorStateList.valueOf(
                     requireContext().getColorAttr(
                         if (isHost) R.attr.colorPrimary else android.R.attr.textColorSecondary
                     )
@@ -1457,15 +1462,29 @@ class ConfigurationFragment @JvmOverloads constructor(
                                 val spec = proxyEntity.configBean?.let { HostNodeConfig.parseSpec(it) }
                                 if (spec != null) {
                                     sheet.addAction(
-                                        label = getString(R.string.copy_node_info),
+                                        label = getString(R.string.host_client_qr),
+                                        iconRes = R.drawable.ic_social_share
+                                    ) {
+                                        runOnIoDispatcher {
+                                            val hostIp = UpnpPortMapper.fetchPublicIp()
+                                                ?: HostNodeConfig.getDeviceLanIp()
+                                            val payload = HostNodeConfig.buildClientSharePayload(
+                                                spec, hostIp, currentName
+                                            )
+                                            onMainDispatcher { showCode(payload) }
+                                        }
+                                    }
+                                    sheet.addAction(
+                                        label = getString(R.string.host_copy_client),
                                         iconRes = R.drawable.ic_hardware_router
                                     ) {
-                                        runOnDefaultDispatcher {
-                                            val info = HostNodeConfig.buildShareHint(
-                                                spec,
-                                                HostNodeConfig.getDeviceLanIp()
+                                        runOnIoDispatcher {
+                                            val hostIp = UpnpPortMapper.fetchPublicIp()
+                                                ?: HostNodeConfig.getDeviceLanIp()
+                                            val payload = HostNodeConfig.buildClientSharePayload(
+                                                spec, hostIp, currentName
                                             )
-                                            onMainDispatcher { export(info) }
+                                            onMainDispatcher { export(payload) }
                                         }
                                     }
                                 }

@@ -6,7 +6,11 @@ import io.nekohasekai.sagernet.bg.ServiceNotification
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
+import io.nekohasekai.sagernet.ktx.runOnIoDispatcher
 import kotlinx.coroutines.runBlocking
+import moe.matsuri.nb4a.proxy.host.HostNodeConfig
+import moe.matsuri.nb4a.proxy.host.NierRelayClient
+import moe.matsuri.nb4a.proxy.host.UpnpPortMapper
 import moe.matsuri.nb4a.utils.JavaUtil
 
 class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = null) :
@@ -19,6 +23,10 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
 
     // for TrafficLooper
     var looper: TrafficLooper? = null
+
+    private var relayClient: NierRelayClient? = null
+    @Volatile
+    private var upnpMapping: UpnpPortMapper.MappingResult? = null
 
     override fun buildConfig() {
         super.buildConfig()
@@ -49,6 +57,28 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
     override fun launch() {
         box.setAsMain()
         super.launch() // start box
+        if (notTmp && profile.isHostNode()) {
+            val spec = profile.configBean?.let { HostNodeConfig.parseSpec(it) }
+            if (spec != null) {
+                if (spec.protocol == HostNodeConfig.PROTO_RELAY) {
+                    relayClient = NierRelayClient(spec).also { it.start() }
+                } else if (spec.enableUpnp && HostNodeConfig.isDirectProtocol(spec.protocol)) {
+                    runOnIoDispatcher {
+                        val proto = if (spec.protocol == HostNodeConfig.PROTO_WIREGUARD) "UDP" else "TCP"
+                        val result = UpnpPortMapper.mapPort(
+                            localIp = HostNodeConfig.getDeviceLanIp(),
+                            port = spec.port,
+                            protocol = proto,
+                            description = "NierVpn ${profile.displayName()}"
+                        )
+                        Logs.d("HostNode UPnP: ${result.message}")
+                        if (result.success) {
+                            upnpMapping = result
+                        }
+                    }
+                }
+            }
+        }
         runOnDefaultDispatcher {
             looper = service?.let { TrafficLooper(it.data, this) }
             looper?.start()
@@ -56,6 +86,15 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
     }
 
     override fun close() {
+        relayClient?.stop()
+        relayClient = null
+        val mapping = upnpMapping
+        upnpMapping = null
+        if (mapping != null) {
+            runOnIoDispatcher {
+                UpnpPortMapper.unmapPort(mapping)
+            }
+        }
         super.close()
         runBlocking {
             looper?.stop()

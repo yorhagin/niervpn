@@ -50,6 +50,14 @@
                     android:paddingTop="8dp"
                     android:paddingBottom="8dp">
 
+                    <ImageView
+                        android:id="@+id/profile_role_icon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginEnd="8dp"
+                        android:contentDescription="@null"
+                        tools:src="@drawable/baseline_public_24" />
+
                     <TextView
                         android:id="@+id/profile_name"
                         android:layout_width="0dp"
@@ -61,16 +69,6 @@
                         android:textColor="?android:attr/textColorPrimary"
                         android:textStyle="bold"
                         tools:text="@string/profile_name" />
-
-                    <TextView
-                        android:id="@+id/profile_role_badge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:letterSpacing="0.06"
-                        android:textSize="10sp"
-                        android:textStyle="bold"
-                        tools:text="CONNECT" />
                 </LinearLayout>
 
                 <androidx.appcompat.widget.AppCompatImageView

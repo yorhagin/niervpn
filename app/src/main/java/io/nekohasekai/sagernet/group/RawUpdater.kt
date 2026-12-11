@@ -765,6 +765,24 @@ object RawUpdater : GroupUpdater() {
                     return listOf(json.parseTrojanGo())
                 }
 
+                json.has("endpoints") -> {
+                    val endpoints = json.optJSONArray("endpoints")
+                    val firstEp = endpoints?.optJSONObject(0)
+                    val epType = firstEp?.optString("type")
+                    val epName = when {
+                        epType == "tailscale" -> {
+                            val exitNode = firstEp.optString("exit_node")
+                            if (exitNode.isNotBlank()) "Tailscale ($exitNode)" else "Tailscale Peer"
+                        }
+                        else -> firstEp?.optString("tag")?.ifBlank { "Custom Endpoint" } ?: "Custom Endpoint"
+                    }
+                    return listOf(ConfigBean().applyDefaultValues().apply {
+                        type = 0
+                        name = epName
+                        config = json.toStringPretty()
+                    })
+                }
+
                 json.has("outbounds") -> {
                     return json.getJSONArray("outbounds")
                         .filterIsInstance<JSONObject>()

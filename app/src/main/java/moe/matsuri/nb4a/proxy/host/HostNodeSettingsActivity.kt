@@ -1,6 +1,8 @@
 package moe.matsuri.nb4a.proxy.host
 
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.Toast
@@ -15,8 +17,10 @@ import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.databinding.LayoutHostNodeBinding
 import io.nekohasekai.sagernet.ktx.onMainDispatcher
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
+import io.nekohasekai.sagernet.ktx.runOnIoDispatcher
 import io.nekohasekai.sagernet.ui.ThemedActivity
 import io.nekohasekai.sagernet.ui.profile.ProfileSettingsActivity
+import io.nekohasekai.sagernet.widget.QRCodeDialog
 import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.ui.ModernSheetMenu
 
@@ -25,8 +29,10 @@ class HostNodeSettingsActivity : ThemedActivity() {
     private lateinit var binding: LayoutHostNodeBinding
     private var editingId: Long = 0L
     private var editingEntity: ProxyEntity? = null
-    private var selectedProtocol: String = HostNodeConfig.PROTO_WIREGUARD
+    private var selectedProtocol: String = HostNodeConfig.PROTO_TAILSCALE
     private var lanIp: String = "127.0.0.1"
+    private var publicIp: String? = null
+    private var cachedWgClientPrivateKey: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,8 +53,76 @@ class HostNodeSettingsActivity : ThemedActivity() {
             showProtocolSheet()
         }
 
+        binding.inputWgPrivateKey.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                refreshDerivedWgPublicKey()
+            }
+        })
+
         binding.btnGenerateWgKey.setOnClickListener {
             binding.inputWgPrivateKey.setText(HostNodeConfig.generateWireGuardPrivateKey())
+        }
+
+        binding.inputWgPublicKey.setOnClickListener {
+            val pub = binding.inputWgPublicKey.text?.toString().orEmpty()
+            if (pub.isNotBlank()) {
+                val ok = SagerNet.trySetPrimaryClip(pub)
+                Toast.makeText(
+                    this,
+                    if (ok) R.string.action_export_msg else R.string.action_export_err,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        binding.btnGenerateClientWgKey.setOnClickListener {
+            val (clientPriv, clientPub) = Curve25519.generateKeyPair()
+            cachedWgClientPrivateKey = clientPriv
+            binding.inputWgPeerPublicKey.setText(clientPub)
+            Toast.makeText(
+                this,
+                "Generated client keypair. Use Copy Client Config or Client QR to pair peer.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        binding.btnTestUpnp.setOnClickListener {
+            val spec = buildSpecFromInputs()
+            val proto = if (spec.protocol == HostNodeConfig.PROTO_WIREGUARD) "UDP" else "TCP"
+            binding.btnTestUpnp.isEnabled = false
+            binding.btnTestUpnp.setText(R.string.host_upnp_testing)
+            runOnIoDispatcher {
+                val result = UpnpPortMapper.mapPort(
+                    localIp = lanIp,
+                    port = spec.port,
+                    protocol = proto,
+                    description = "NierVpn Test"
+                )
+                onMainDispatcher {
+                    binding.btnTestUpnp.isEnabled = true
+                    binding.btnTestUpnp.setText(R.string.host_upnp_test)
+                    Toast.makeText(this@HostNodeSettingsActivity, result.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        binding.btnCopyClientConfig.setOnClickListener {
+            val payload = buildSharePayload()
+            val ok = SagerNet.trySetPrimaryClip(payload)
+            Toast.makeText(
+                this,
+                if (ok) R.string.action_export_msg else R.string.action_export_err,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        binding.btnShowClientQr.setOnClickListener {
+            val payload = buildSharePayload()
+            val title = binding.inputName.text?.toString()?.trim().orEmpty()
+                .ifBlank { HostNodeConfig.displayType(buildSpecFromInputs()) }
+            QRCodeDialog(payload, title).show(supportFragmentManager, "host_client_qr")
         }
 
         binding.btnSaveNode.setOnClickListener {
@@ -63,10 +137,9 @@ class HostNodeSettingsActivity : ThemedActivity() {
             val existingSpec = existingBean?.let { HostNodeConfig.parseSpec(it) }
 
             onMainDispatcher {
-                binding.lanIpText.text = getString(R.string.host_local_ip, lanIp)
+                updateNetworkBanner()
                 binding.lanIpBanner.setOnClickListener {
-                    val spec = buildSpecFromInputs()
-                    val info = HostNodeConfig.buildShareHint(spec, lanIp)
+                    val info = buildSharePayload()
                     val ok = SagerNet.trySetPrimaryClip(info)
                     Toast.makeText(
                         this@HostNodeSettingsActivity,
@@ -80,22 +153,69 @@ class HostNodeSettingsActivity : ThemedActivity() {
                     applySpecToInputs(existingSpec)
                 } else {
                     val defaultSpec = HostNodeConfig.HostNodeSpec(
-                        protocol = HostNodeConfig.PROTO_WIREGUARD,
-                        port = 51820,
-                        wgPrivateKey = HostNodeConfig.generateWireGuardPrivateKey()
+                        protocol = HostNodeConfig.PROTO_TAILSCALE,
+                        port = 10808,
+                        wgPrivateKey = HostNodeConfig.generateWireGuardPrivateKey(),
+                        relayNodeId = HostNodeConfig.generateRandomNodeId()
                     )
                     applySpecToInputs(defaultSpec)
+                }
+            }
+
+            val fetchedPublic = UpnpPortMapper.fetchPublicIp()
+            if (!fetchedPublic.isNullOrBlank()) {
+                publicIp = fetchedPublic
+                onMainDispatcher {
+                    if (!isFinishing && !isDestroyed) {
+                        updateNetworkBanner()
+                    }
                 }
             }
         }
     }
 
+    private fun updateNetworkBanner() {
+        val pubLabel = publicIp ?: getString(R.string.host_ip_checking)
+        binding.lanIpText.text = getString(R.string.host_network_ips, pubLabel, lanIp)
+    }
+
+    private fun refreshDerivedWgPublicKey() {
+        val priv = binding.inputWgPrivateKey.text?.toString().orEmpty()
+        binding.inputWgPublicKey.setText(Curve25519.publicKeyFromPrivateKey(priv).orEmpty())
+    }
+
+    private fun buildSharePayload(): String {
+        val spec = buildSpecFromInputs()
+        val bestHostIp = publicIp?.takeIf { it.isNotBlank() } ?: lanIp
+        val title = binding.inputName.text?.toString()?.trim().orEmpty()
+            .ifBlank { HostNodeConfig.displayType(spec) }
+        return HostNodeConfig.buildClientSharePayload(spec, bestHostIp, title)
+    }
+
     private fun applySpecToInputs(spec: HostNodeConfig.HostNodeSpec) {
         selectedProtocol = spec.protocol
+        cachedWgClientPrivateKey = spec.wgClientPrivateKey
+        binding.switchUpnp.isChecked = spec.enableUpnp
+
         binding.inputListenAddress.setText(spec.listen)
         binding.inputListenPort.setText(spec.port.toString())
         binding.inputUsername.setText(spec.username)
         binding.inputPassword.setText(spec.password)
+
+        binding.inputTsHostname.setText(spec.tsHostname.ifBlank { "nier-exit-node" })
+        binding.inputTsAuthKey.setText(spec.tsAuthKey)
+        binding.inputTsControlUrl.setText(spec.tsControlUrl)
+        binding.switchTsEphemeral.isChecked = spec.tsEphemeral
+
+        binding.inputRelayServer.setText(spec.relayServer)
+        binding.inputRelayControlPort.setText(spec.relayControlPort.toString())
+        binding.inputRelayClientPort.setText(spec.relayClientPort.toString())
+        binding.inputRelayToken.setText(spec.relayToken)
+        binding.inputRelayNodeId.setText(
+            spec.relayNodeId.ifBlank { HostNodeConfig.generateRandomNodeId() }
+        )
+        binding.switchRelayTls.isChecked = spec.relayUseTls
+
         binding.inputWgPrivateKey.setText(
             spec.wgPrivateKey.ifBlank { HostNodeConfig.generateWireGuardPrivateKey() }
         )
@@ -105,6 +225,7 @@ class HostNodeSettingsActivity : ThemedActivity() {
         binding.inputWgPeerAllowedIps.setText(spec.wgPeerAllowedIps)
         binding.inputForwardHost.setText(spec.forwardHost)
         binding.inputForwardPort.setText(spec.forwardPort.toString())
+        refreshDerivedWgPublicKey()
         updateProtocolVisibility()
     }
 
@@ -113,18 +234,26 @@ class HostNodeSettingsActivity : ThemedActivity() {
             ?: selectedProtocol
         binding.selectedProtocolText.text = label
 
+        val isTailscale = selectedProtocol == HostNodeConfig.PROTO_TAILSCALE
+        val isRelay = selectedProtocol == HostNodeConfig.PROTO_RELAY
         val isWg = selectedProtocol == HostNodeConfig.PROTO_WIREGUARD
-        val isDirect = selectedProtocol == HostNodeConfig.PROTO_DIRECT
+        val isDirectRelay = selectedProtocol == HostNodeConfig.PROTO_DIRECT
+        val isDirectProto = HostNodeConfig.isDirectProtocol(selectedProtocol)
         val isAuth = selectedProtocol in listOf(
+            HostNodeConfig.PROTO_RELAY,
             HostNodeConfig.PROTO_MIXED,
             HostNodeConfig.PROTO_SOCKS,
             HostNodeConfig.PROTO_HTTP
         )
 
-        binding.layoutListenAddress.isVisible = !isWg
+        binding.sectionUpnp.isVisible = isDirectProto
+        binding.sectionTailscale.isVisible = isTailscale
+        binding.sectionRelay.isVisible = isRelay
+        binding.layoutListenRow.isVisible = !isTailscale
+        binding.layoutListenAddress.isVisible = !isTailscale && !isWg && !isRelay
         binding.sectionWireguard.isVisible = isWg
         binding.sectionAuth.isVisible = isAuth
-        binding.sectionDirect.isVisible = isDirect
+        binding.sectionDirect.isVisible = isDirectRelay
     }
 
     private fun showProtocolSheet() {
@@ -156,6 +285,10 @@ class HostNodeSettingsActivity : ThemedActivity() {
         val wgMtu = binding.inputWgMtu.text?.toString()?.toIntOrNull()?.coerceIn(576, 9000) ?: 1408
         val forwardPort = binding.inputForwardPort.text?.toString()?.toIntOrNull()
             ?.coerceIn(1, 65535) ?: 80
+        val relayControlPort = binding.inputRelayControlPort.text?.toString()?.toIntOrNull()
+            ?.coerceIn(1, 65535) ?: 7443
+        val relayClientPort = binding.inputRelayClientPort.text?.toString()?.toIntOrNull()
+            ?.coerceIn(1, 65535) ?: 10808
 
         return HostNodeConfig.HostNodeSpec(
             protocol = selectedProtocol,
@@ -170,24 +303,65 @@ class HostNodeSettingsActivity : ThemedActivity() {
             wgPeerPublicKey = binding.inputWgPeerPublicKey.text?.toString()?.trim().orEmpty(),
             wgPeerAllowedIps = binding.inputWgPeerAllowedIps.text?.toString()?.trim().orEmpty()
                 .ifBlank { "10.0.0.2/32" },
+            wgClientPrivateKey = cachedWgClientPrivateKey,
             forwardHost = binding.inputForwardHost.text?.toString()?.trim().orEmpty(),
-            forwardPort = forwardPort
+            forwardPort = forwardPort,
+            tsControlUrl = binding.inputTsControlUrl.text?.toString()?.trim().orEmpty(),
+            tsAuthKey = binding.inputTsAuthKey.text?.toString()?.trim().orEmpty(),
+            tsHostname = binding.inputTsHostname.text?.toString()?.trim().orEmpty()
+                .ifBlank { "nier-exit-node" },
+            tsEphemeral = binding.switchTsEphemeral.isChecked,
+            relayServer = binding.inputRelayServer.text?.toString()?.trim().orEmpty(),
+            relayControlPort = relayControlPort,
+            relayClientPort = relayClientPort,
+            relayToken = binding.inputRelayToken.text?.toString()?.trim().orEmpty(),
+            relayNodeId = binding.inputRelayNodeId.text?.toString()?.trim().orEmpty()
+                .ifBlank { HostNodeConfig.generateRandomNodeId() },
+            relayUseTls = binding.switchRelayTls.isChecked,
+            enableUpnp = binding.switchUpnp.isChecked
         )
     }
 
     private fun saveNode() {
         val spec = buildSpecFromInputs()
-        if (spec.protocol == HostNodeConfig.PROTO_WIREGUARD && spec.wgPrivateKey.isBlank()) {
-            Toast.makeText(this, "Private Key is required for WireGuard Node", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (spec.protocol == HostNodeConfig.PROTO_DIRECT && spec.forwardHost.isBlank()) {
-            Toast.makeText(this, "Target Host is required for Direct Relay", Toast.LENGTH_SHORT).show()
-            return
+        when (spec.protocol) {
+            HostNodeConfig.PROTO_TAILSCALE -> {
+                if (spec.tsHostname.isBlank()) {
+                    Toast.makeText(this, "Hostname is required for Tailscale Exit Node", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            }
+
+            HostNodeConfig.PROTO_RELAY -> {
+                if (spec.relayServer.isBlank()) {
+                    Toast.makeText(this, "Relay Server IP/domain is required", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            }
+
+            HostNodeConfig.PROTO_WIREGUARD -> {
+                if (spec.wgPrivateKey.isBlank()) {
+                    Toast.makeText(this, "Private Key is required for WireGuard Node", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            }
+
+            HostNodeConfig.PROTO_DIRECT -> {
+                if (spec.forwardHost.isBlank()) {
+                    Toast.makeText(this, "Target Host is required for Direct Relay", Toast.LENGTH_SHORT).show()
+                    return
+                }
+            }
         }
 
         val name = binding.inputName.text?.toString()?.trim().orEmpty()
-            .ifBlank { "${HostNodeConfig.displayType(spec)} (${spec.port})" }
+            .ifBlank {
+                when (spec.protocol) {
+                    HostNodeConfig.PROTO_TAILSCALE -> "${HostNodeConfig.displayType(spec)} (${spec.tsHostname})"
+                    HostNodeConfig.PROTO_RELAY -> "${HostNodeConfig.displayType(spec)} (${spec.relayClientPort})"
+                    else -> "${HostNodeConfig.displayType(spec)} (${spec.port})"
+                }
+            }
         val singConfig = HostNodeConfig.buildSingBoxConfig(spec)
         val metaJson = HostNodeConfig.toMetaJson(spec)
 

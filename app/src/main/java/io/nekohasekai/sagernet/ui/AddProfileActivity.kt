@@ -6,12 +6,16 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.MenuItem
 import android.widget.GridLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
@@ -38,7 +42,9 @@ import io.nekohasekai.sagernet.ui.profile.TuicSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.VMessSettingsActivity
 import io.nekohasekai.sagernet.ui.profile.WireGuardSettingsActivity
 import moe.matsuri.nb4a.proxy.anytls.AnyTLSSettingsActivity
+import moe.matsuri.nb4a.proxy.config.ConfigBean
 import moe.matsuri.nb4a.proxy.config.ConfigSettingActivity
+import moe.matsuri.nb4a.proxy.host.HostNodeConfig
 import moe.matsuri.nb4a.proxy.host.HostNodeSettingsActivity
 import moe.matsuri.nb4a.proxy.shadowtls.ShadowTLSSettingsActivity
 import okhttp3.internal.closeQuietly
@@ -170,7 +176,7 @@ class AddProfileActivity : ThemedActivity() {
     }
 
     private fun populateProtocolGrid() {
-        val protocols = listOf(
+        val protocols: List<Pair<String, (() -> Intent)?>> = listOf(
             getString(R.string.action_hysteria) to {
                 Intent(this, HysteriaSettingsActivity::class.java)
             },
@@ -198,6 +204,7 @@ class AddProfileActivity : ThemedActivity() {
             getString(R.string.action_wireguard) to {
                 Intent(this, WireGuardSettingsActivity::class.java)
             },
+            getString(R.string.tailscale_peer) to null,
             getString(R.string.action_ssh) to {
                 Intent(this, SSHSettingsActivity::class.java)
             },
@@ -251,12 +258,94 @@ class AddProfileActivity : ThemedActivity() {
                 }
                 addView(tv)
                 setOnClickListener {
-                    startActivity(intentFactory())
-                    finish()
+                    if (intentFactory == null) {
+                        showTailscalePeerDialog()
+                    } else {
+                        startActivity(intentFactory())
+                        finish()
+                    }
                 }
             }
             binding.protocolGrid.addView(card)
         }
+    }
+
+    private fun showTailscalePeerDialog() {
+        val dp = resources.displayMetrics.density
+        val pad = (16 * dp).toInt()
+        val gap = (10 * dp).toInt()
+
+        fun makeField(hint: String, defaultText: String = "", inputType: Int = android.text.InputType.TYPE_CLASS_TEXT): Pair<TextInputLayout, TextInputEditText> {
+            val edit = TextInputEditText(this).apply {
+                setText(defaultText)
+                setInputType(inputType)
+                maxLines = 1
+            }
+            val layout = TextInputLayout(this).apply {
+                boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+                setHint(hint)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = gap }
+                addView(edit)
+            }
+            return layout to edit
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (8 * dp).toInt(), pad, 0)
+        }
+
+        val (nameLayout, nameInput) = makeField(getString(R.string.profile_name), getString(R.string.tailscale_peer))
+        val (exitLayout, exitInput) = makeField(getString(R.string.tailscale_exit_node_hint), "nier-exit-node")
+        val (authLayout, authInput) = makeField(
+            getString(R.string.host_ts_auth_key),
+            "",
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        )
+        val (ctrlLayout, ctrlInput) = makeField(
+            getString(R.string.host_ts_control_url),
+            "",
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        )
+
+        container.addView(nameLayout)
+        container.addView(exitLayout)
+        container.addView(authLayout)
+        container.addView(ctrlLayout)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.tailscale_peer)
+            .setView(container)
+            .setPositiveButton(R.string.add_profile) { _, _ ->
+                val exitNode = exitInput.text?.toString()?.trim().orEmpty()
+                if (exitNode.isBlank()) {
+                    Toast.makeText(this, R.string.tailscale_exit_node_hint, Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val profileName = nameInput.text?.toString()?.trim().orEmpty()
+                    .ifBlank { "Tailscale ($exitNode)" }
+                val authKey = authInput.text?.toString()?.trim().orEmpty()
+                val ctrlUrl = ctrlInput.text?.toString()?.trim().orEmpty()
+                val configJson = HostNodeConfig.buildTailscaleClientConfig(
+                    exitNode = exitNode,
+                    authKey = authKey,
+                    controlUrl = ctrlUrl
+                )
+                val bean = ConfigBean().apply {
+                    applyDefaultValues()
+                    type = 0
+                    name = profileName
+                    config = configJson
+                }
+                runOnDefaultDispatcher {
+                    importProxies(listOf(bean))
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun importFromClipboard() {

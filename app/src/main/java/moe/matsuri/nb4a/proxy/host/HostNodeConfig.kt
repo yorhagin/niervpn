@@ -1,7 +1,8 @@
 package moe.matsuri.nb4a.proxy.host
 
-import android.util.Base64
+import io.nekohasekai.sagernet.ktx.urlSafe
 import moe.matsuri.nb4a.proxy.config.ConfigBean
+import okhttp3.HttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.Inet4Address
@@ -10,6 +11,8 @@ import java.security.SecureRandom
 
 object HostNodeConfig {
 
+    const val PROTO_TAILSCALE = "tailscale"
+    const val PROTO_RELAY = "relay"
     const val PROTO_WIREGUARD = "wireguard"
     const val PROTO_MIXED = "mixed"
     const val PROTO_SOCKS = "socks"
@@ -17,9 +20,9 @@ object HostNodeConfig {
     const val PROTO_DIRECT = "direct"
 
     data class HostNodeSpec(
-        val protocol: String = PROTO_WIREGUARD,
+        val protocol: String = PROTO_TAILSCALE,
         val listen: String = "0.0.0.0",
-        val port: Int = 51820,
+        val port: Int = 10808,
         val username: String = "",
         val password: String = "",
         val wgPrivateKey: String = "",
@@ -27,17 +30,39 @@ object HostNodeConfig {
         val wgMtu: Int = 1408,
         val wgPeerPublicKey: String = "",
         val wgPeerAllowedIps: String = "10.0.0.2/32",
+        val wgClientPrivateKey: String = "",
         val forwardHost: String = "",
-        val forwardPort: Int = 80
+        val forwardPort: Int = 80,
+        val tsControlUrl: String = "",
+        val tsAuthKey: String = "",
+        val tsHostname: String = "nier-exit-node",
+        val tsEphemeral: Boolean = false,
+        val relayServer: String = "",
+        val relayControlPort: Int = 7443,
+        val relayClientPort: Int = 10808,
+        val relayToken: String = "",
+        val relayNodeId: String = "",
+        val relayUseTls: Boolean = false,
+        val enableUpnp: Boolean = true
     )
 
     val protocols = listOf(
-        PROTO_WIREGUARD to "WireGuard Node",
-        PROTO_MIXED to "Mixed (SOCKS5 + HTTP)",
-        PROTO_SOCKS to "SOCKS5 Node",
-        PROTO_HTTP to "HTTP Proxy Node",
-        PROTO_DIRECT to "Direct Port Relay"
+        PROTO_TAILSCALE to "Tailscale / Headscale Exit Node",
+        PROTO_RELAY to "Nier VPS Reverse Relay",
+        PROTO_WIREGUARD to "WireGuard Node (Direct / UPnP)",
+        PROTO_MIXED to "Mixed SOCKS5 + HTTP (Direct / UPnP)",
+        PROTO_SOCKS to "SOCKS5 Node (Direct / UPnP)",
+        PROTO_HTTP to "HTTP Proxy Node (Direct / UPnP)",
+        PROTO_DIRECT to "Direct Port Relay (Direct / UPnP)"
     )
+
+    fun isDirectProtocol(protocol: String): Boolean {
+        return protocol == PROTO_WIREGUARD ||
+            protocol == PROTO_MIXED ||
+            protocol == PROTO_SOCKS ||
+            protocol == PROTO_HTTP ||
+            protocol == PROTO_DIRECT
+    }
 
     fun isHostNode(bean: ConfigBean?): Boolean {
         if (bean == null) return false
@@ -55,7 +80,7 @@ object HostNodeConfig {
             HostNodeSpec(
                 protocol = obj.optString("protocol", PROTO_WIREGUARD),
                 listen = obj.optString("listen", "0.0.0.0"),
-                port = obj.optInt("port", 51820),
+                port = obj.optInt("port", 10808),
                 username = obj.optString("username", ""),
                 password = obj.optString("password", ""),
                 wgPrivateKey = obj.optString("wgPrivateKey", ""),
@@ -63,8 +88,20 @@ object HostNodeConfig {
                 wgMtu = obj.optInt("wgMtu", 1408),
                 wgPeerPublicKey = obj.optString("wgPeerPublicKey", ""),
                 wgPeerAllowedIps = obj.optString("wgPeerAllowedIps", "10.0.0.2/32"),
+                wgClientPrivateKey = obj.optString("wgClientPrivateKey", ""),
                 forwardHost = obj.optString("forwardHost", ""),
-                forwardPort = obj.optInt("forwardPort", 80)
+                forwardPort = obj.optInt("forwardPort", 80),
+                tsControlUrl = obj.optString("tsControlUrl", ""),
+                tsAuthKey = obj.optString("tsAuthKey", ""),
+                tsHostname = obj.optString("tsHostname", "nier-exit-node"),
+                tsEphemeral = obj.optBoolean("tsEphemeral", false),
+                relayServer = obj.optString("relayServer", ""),
+                relayControlPort = obj.optInt("relayControlPort", 7443),
+                relayClientPort = obj.optInt("relayClientPort", 10808),
+                relayToken = obj.optString("relayToken", ""),
+                relayNodeId = obj.optString("relayNodeId", ""),
+                relayUseTls = obj.optBoolean("relayUseTls", false),
+                enableUpnp = obj.optBoolean("enableUpnp", true)
             )
         }.getOrNull()
     }
@@ -82,13 +119,27 @@ object HostNodeConfig {
             put("wgMtu", spec.wgMtu)
             put("wgPeerPublicKey", spec.wgPeerPublicKey)
             put("wgPeerAllowedIps", spec.wgPeerAllowedIps)
+            put("wgClientPrivateKey", spec.wgClientPrivateKey)
             put("forwardHost", spec.forwardHost)
             put("forwardPort", spec.forwardPort)
+            put("tsControlUrl", spec.tsControlUrl)
+            put("tsAuthKey", spec.tsAuthKey)
+            put("tsHostname", spec.tsHostname)
+            put("tsEphemeral", spec.tsEphemeral)
+            put("relayServer", spec.relayServer)
+            put("relayControlPort", spec.relayControlPort)
+            put("relayClientPort", spec.relayClientPort)
+            put("relayToken", spec.relayToken)
+            put("relayNodeId", spec.relayNodeId)
+            put("relayUseTls", spec.relayUseTls)
+            put("enableUpnp", spec.enableUpnp)
         }.toString()
     }
 
     fun displayType(spec: HostNodeSpec): String {
         return when (spec.protocol) {
+            PROTO_TAILSCALE -> "Tailscale Exit Node"
+            PROTO_RELAY -> "Nier VPS Relay"
             PROTO_WIREGUARD -> "WireGuard Node"
             PROTO_MIXED -> "Mixed Node"
             PROTO_SOCKS -> "SOCKS5 Node"
@@ -99,7 +150,11 @@ object HostNodeConfig {
     }
 
     fun displayAddress(spec: HostNodeSpec): String {
-        return "${spec.listen}:${spec.port}"
+        return when (spec.protocol) {
+            PROTO_TAILSCALE -> "tailscale://${spec.tsHostname.ifBlank { "nier-exit-node" }}"
+            PROTO_RELAY -> "${spec.relayServer.ifBlank { "relay" }}:${spec.relayClientPort}"
+            else -> "${spec.listen}:${spec.port}"
+        }
     }
 
     fun buildSingBoxConfig(spec: HostNodeSpec): String {
@@ -119,6 +174,44 @@ object HostNodeConfig {
         root.put("outbounds", outbounds)
 
         when (spec.protocol) {
+            PROTO_TAILSCALE -> {
+                val hostname = spec.tsHostname.trim().ifBlank { "nier-exit-node" }
+                val safeState = hostname.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+                val endpoint = JSONObject().apply {
+                    put("type", "tailscale")
+                    put("tag", "ts-exit")
+                    put("state_directory", "tailscale_host_$safeState")
+                    if (spec.tsControlUrl.isNotBlank()) {
+                        put("control_url", spec.tsControlUrl.trim())
+                    }
+                    if (spec.tsAuthKey.isNotBlank()) {
+                        put("auth_key", spec.tsAuthKey.trim())
+                    }
+                    put("hostname", hostname)
+                    put("ephemeral", spec.tsEphemeral)
+                    put("advertise_exit_node", true)
+                    put("accept_routes", true)
+                }
+                root.put("endpoints", JSONArray().put(endpoint))
+            }
+
+            PROTO_RELAY -> {
+                val inbound = JSONObject().apply {
+                    put("type", "mixed")
+                    put("tag", "relay-local")
+                    put("listen", "127.0.0.1")
+                    put("listen_port", spec.port)
+                    if (spec.username.isNotBlank() || spec.password.isNotBlank()) {
+                        val user = JSONObject().apply {
+                            put("username", spec.username)
+                            put("password", spec.password)
+                        }
+                        put("users", JSONArray().put(user))
+                    }
+                }
+                root.put("inbounds", JSONArray().put(inbound))
+            }
+
             PROTO_WIREGUARD -> {
                 val endpoint = JSONObject().apply {
                     put("type", "wireguard")
@@ -200,13 +293,114 @@ object HostNodeConfig {
         return root.toString(2)
     }
 
-    fun generateWireGuardPrivateKey(): String {
-        val key = ByteArray(32)
-        SecureRandom().nextBytes(key)
-        // Clamp Curve25519 scalar bits per WireGuard/NaCl spec
-        key[0] = (key[0].toInt() and 248).toByte()
-        key[31] = ((key[31].toInt() and 127) or 64).toByte()
-        return Base64.encodeToString(key, Base64.NO_WRAP)
+    fun buildTailscaleClientConfig(
+        exitNode: String,
+        authKey: String,
+        controlUrl: String = "",
+        hostname: String = ""
+    ): String {
+        val cleanExit = exitNode.trim()
+        val clientHost = hostname.trim().ifBlank { "nier-peer-${generateRandomHex(4)}" }
+        val safeState = clientHost.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+
+        val root = JSONObject()
+        root.put("log", JSONObject().apply {
+            put("level", "info")
+        })
+
+        val inbounds = JSONArray().apply {
+            put(JSONObject().apply {
+                put("type", "tun")
+                put("tag", "tun-in")
+                put("stack", "gvisor")
+                put("mtu", 9000)
+                put("endpoint_independent_nat", true)
+                put("sniff", true)
+                put("inet4_address", JSONArray().put("172.19.0.1/28"))
+            })
+            put(JSONObject().apply {
+                put("type", "mixed")
+                put("tag", "mixed-in")
+                put("listen", "127.0.0.1")
+                put("listen_port", 2080)
+                put("sniff", true)
+            })
+        }
+        root.put("inbounds", inbounds)
+
+        val endpoint = JSONObject().apply {
+            put("type", "tailscale")
+            put("tag", "proxy")
+            put("state_directory", "tailscale_client_$safeState")
+            if (controlUrl.isNotBlank()) {
+                put("control_url", controlUrl.trim())
+            }
+            if (authKey.isNotBlank()) {
+                put("auth_key", authKey.trim())
+            }
+            put("hostname", clientHost)
+            put("exit_node", cleanExit)
+            put("exit_node_allow_lan_access", true)
+            put("accept_routes", true)
+        }
+        root.put("endpoints", JSONArray().put(endpoint))
+
+        root.put("outbounds", JSONArray().put(JSONObject().apply {
+            put("type", "direct")
+            put("tag", "direct")
+        }))
+
+        val dnsServers = JSONArray().apply {
+            put(JSONObject().apply {
+                put("tag", "dns-local")
+                put("address", "local")
+                put("detour", "direct")
+            })
+            put(JSONObject().apply {
+                put("tag", "dns-remote")
+                put("address", "https://1.1.1.1/dns-query")
+                put("address_resolver", "dns-local")
+                put("detour", "proxy")
+            })
+        }
+        val dnsRules = JSONArray().apply {
+            put(JSONObject().apply {
+                put("outbound", JSONArray().put("any"))
+                put("server", "dns-local")
+            })
+        }
+        root.put("dns", JSONObject().apply {
+            put("servers", dnsServers)
+            put("rules", dnsRules)
+            put("final", "dns-remote")
+        })
+
+        val routeRules = JSONArray().apply {
+            put(JSONObject().apply {
+                put("port", JSONArray().put(53))
+                put("action", "hijack-dns")
+            })
+            put(JSONObject().apply {
+                put("protocol", JSONArray().put("dns"))
+                put("action", "hijack-dns")
+            })
+        }
+        root.put("route", JSONObject().apply {
+            put("rules", routeRules)
+            put("final", "proxy")
+        })
+
+        return root.toString(2)
+    }
+
+    fun generateWireGuardPrivateKey(): String = Curve25519.generatePrivateKey()
+
+    fun generateRandomNodeId(): String = "nier-${generateRandomHex(6)}"
+
+    private fun generateRandomHex(length: Int): String {
+        val bytes = ByteArray((length + 1) / 2)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }.take(length)
     }
 
     fun getDeviceLanIp(): String {
@@ -224,19 +418,96 @@ object HostNodeConfig {
         }.getOrDefault("127.0.0.1")
     }
 
-    fun buildShareHint(spec: HostNodeSpec, lanIp: String): String {
-        val auth = if (spec.username.isNotBlank() || spec.password.isNotBlank()) {
-            "${spec.username}:${spec.password}@"
+    fun buildClientSharePayload(
+        spec: HostNodeSpec,
+        hostIp: String,
+        profileName: String = "Nier Node"
+    ): String {
+        val cleanIp = hostIp.trim().ifBlank { getDeviceLanIp() }
+        val tagName = profileName.trim().ifBlank { displayType(spec) }
+        return when (spec.protocol) {
+            PROTO_TAILSCALE -> {
+                buildTailscaleClientConfig(
+                    exitNode = spec.tsHostname.ifBlank { "nier-exit-node" },
+                    authKey = spec.tsAuthKey,
+                    controlUrl = spec.tsControlUrl
+                )
+            }
+
+            PROTO_RELAY -> {
+                val host = spec.relayServer.trim().ifBlank { cleanIp }
+                buildProxyLink("socks5", host, spec.relayClientPort, spec.username, spec.password, tagName)
+            }
+
+            PROTO_SOCKS, PROTO_MIXED -> {
+                buildProxyLink("socks5", cleanIp, spec.port, spec.username, spec.password, tagName)
+            }
+
+            PROTO_HTTP -> {
+                buildProxyLink("http", cleanIp, spec.port, spec.username, spec.password, tagName)
+            }
+
+            PROTO_WIREGUARD -> {
+                val hostPub = Curve25519.publicKeyFromPrivateKey(spec.wgPrivateKey).orEmpty()
+                    .ifBlank { "<HOST_PUBLIC_KEY>" }
+                val clientPriv = spec.wgClientPrivateKey.trim().ifBlank { "<CLIENT_PRIVATE_KEY>" }
+                val clientAddr = spec.wgPeerAllowedIps.split(",", "\n")
+                    .map { it.trim() }
+                    .firstOrNull { it.isNotEmpty() }
+                    ?: "10.0.0.2/32"
+                buildString {
+                    appendLine("[Interface]")
+                    appendLine("PrivateKey = $clientPriv")
+                    appendLine("Address = $clientAddr")
+                    if (spec.wgMtu > 0) appendLine("MTU = ${spec.wgMtu}")
+                    appendLine("DNS = 1.1.1.1")
+                    appendLine()
+                    appendLine("[Peer]")
+                    appendLine("PublicKey = $hostPub")
+                    appendLine("Endpoint = $cleanIp:${spec.port}")
+                    appendLine("AllowedIPs = 0.0.0.0/0, ::/0")
+                    append("PersistentKeepalive = 25")
+                }
+            }
+
+            PROTO_DIRECT -> "$cleanIp:${spec.port} -> ${spec.forwardHost}:${spec.forwardPort}"
+            else -> "$cleanIp:${spec.port}"
+        }
+    }
+
+    private fun buildProxyLink(
+        scheme: String,
+        host: String,
+        port: Int,
+        username: String,
+        password: String,
+        name: String
+    ): String {
+        val builder = runCatching {
+            HttpUrl.Builder()
+                .scheme("http")
+                .host(host)
+                .port(port)
+                .apply {
+                    if (username.isNotBlank()) username(username)
+                    if (password.isNotBlank()) password(password)
+                    if (name.isNotBlank()) encodedFragment(name.urlSafe())
+                }
+        }.getOrNull()
+        if (builder != null) {
+            val httpStr = builder.build().toString()
+            return "$scheme://" + httpStr.removePrefix("http://")
+        }
+        val auth = if (username.isNotBlank() || password.isNotBlank()) {
+            "${username.urlSafe()}:${password.urlSafe()}@"
         } else {
             ""
         }
-        return when (spec.protocol) {
-            PROTO_SOCKS -> "socks5://$auth$lanIp:${spec.port}"
-            PROTO_HTTP -> "http://$auth$lanIp:${spec.port}"
-            PROTO_MIXED -> "socks5://$auth$lanIp:${spec.port} | http://$auth$lanIp:${spec.port}"
-            PROTO_WIREGUARD -> "WireGuard Endpoint: $lanIp:${spec.port}\nTunnel CIDR: ${spec.wgLocalAddress}"
-            PROTO_DIRECT -> "Relay: $lanIp:${spec.port} -> ${spec.forwardHost}:${spec.forwardPort}"
-            else -> "$lanIp:${spec.port}"
-        }
+        val frag = if (name.isNotBlank()) "#${name.urlSafe()}" else ""
+        return "$scheme://$auth$host:$port$frag"
+    }
+
+    fun buildShareHint(spec: HostNodeSpec, hostIp: String): String {
+        return buildClientSharePayload(spec, hostIp, displayType(spec))
     }
 }

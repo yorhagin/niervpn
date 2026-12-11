@@ -144,6 +144,14 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         super.onDestroyView()
     }
 
+    private fun selectedProfile(): ProxyEntity? {
+        return profiles.find { it.id == DataStore.selectedProxy } ?: profiles.firstOrNull()
+    }
+
+    private fun isSelectedHost(): Boolean {
+        return selectedProfile()?.isHostNode() == true
+    }
+
     fun refreshProfiles() {
         runOnDefaultDispatcher {
             val groupId = DataStore.currentGroupId()
@@ -162,6 +170,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                 }
                 updateSelectedCard()
                 updateVisibleLocations()
+                updateState(DataStore.serviceState)
             }
         }
     }
@@ -199,19 +208,23 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
 
     private fun updateSelectedCard() {
         val b = _binding ?: return
-        val selected = profiles.find { it.id == DataStore.selectedProxy } ?: profiles.firstOrNull()
+        val selected = selectedProfile()
         val loc = lastLocation
         if (selected != null) {
+            val isHost = selected.isHostNode()
+            b.selectedProfileIcon.setImageResource(
+                if (isHost) R.drawable.ic_hardware_router else R.drawable.baseline_public_24
+            )
             b.selectedProfileName.text = selected.displayName()
-            val role = if (selected.isHostNode()) getString(R.string.role_host) else getString(R.string.role_connect)
-            val parts = mutableListOf(role, selected.displayType())
+            val parts = mutableListOf(selected.displayType())
             if (DataStore.alwaysShowAddress) {
                 parts.add(selected.displayAddress())
-            } else if (loc != null && loc.ip.isNotBlank() && loc.connected == DataStore.serviceState.connected) {
+            } else if (loc != null && loc.ip.isNotBlank() && loc.connected == (DataStore.serviceState.connected && !isHost)) {
                 parts.add(loc.ip)
             }
             b.selectedProfileDetail.text = parts.joinToString(" • ")
         } else {
+            b.selectedProfileIcon.setImageResource(R.drawable.baseline_public_24)
             b.selectedProfileName.setText(R.string.home_select_server)
             b.selectedProfileDetail.setText(R.string.home_no_profiles)
         }
@@ -221,21 +234,37 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         val b = _binding ?: return
         val ctx = context ?: return
         val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
+        val isHost = isSelectedHost()
+        val loc = lastLocation
 
         when (state) {
             BaseService.State.Connected -> {
-                b.mapStatusText.setText(R.string.home_protected)
+                if (isHost) {
+                    b.mapStatusIcon.setImageResource(R.drawable.ic_hardware_router)
+                    b.mapStatusText.text = if (loc != null && loc.ip.isNotBlank()) {
+                        "${getString(R.string.home_hosting)} • ${loc.ip}"
+                    } else {
+                        getString(R.string.home_hosting)
+                    }
+                } else {
+                    b.mapStatusIcon.setImageResource(R.drawable.ic_baseline_security_24)
+                    b.mapStatusText.setText(R.string.home_protected)
+                }
                 b.mapStatusText.setTextColor(primaryColor)
                 b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             }
 
             BaseService.State.Connecting -> {
-                b.mapStatusText.setText(R.string.connecting)
+                b.mapStatusIcon.setImageResource(
+                    if (isHost) R.drawable.ic_hardware_router else R.drawable.ic_baseline_security_24
+                )
+                b.mapStatusText.setText(if (isHost) R.string.home_starting_host else R.string.connecting)
                 b.mapStatusText.setTextColor(primaryColor)
                 b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             }
 
             BaseService.State.Stopping -> {
+                b.mapStatusIcon.setImageResource(R.drawable.ic_baseline_security_24)
                 b.mapStatusText.setText(R.string.stopping)
                 val textColor = ctx.getColorAttr(android.R.attr.textColorPrimary)
                 b.mapStatusText.setTextColor(textColor)
@@ -243,7 +272,12 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             }
 
             else -> {
-                b.mapStatusText.setText(R.string.home_unprotected)
+                b.mapStatusIcon.setImageResource(R.drawable.ic_baseline_security_24)
+                b.mapStatusText.text = if (loc != null && !loc.connected && loc.ip.isNotBlank()) {
+                    "${getString(R.string.home_unprotected)} • ${loc.ip}"
+                } else {
+                    getString(R.string.home_unprotected)
+                }
                 val textColor = ctx.getColorAttr(android.R.attr.textColorPrimary)
                 b.mapStatusText.setTextColor(textColor)
                 b.mapStatusIcon.imageTintList = ColorStateList.valueOf(primaryColor)
@@ -255,25 +289,27 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         val b = _binding ?: return
         val ctx = context ?: return
         val primaryColor = ctx.getColorAttr(R.attr.colorPrimary)
+        val isHost = isSelectedHost()
 
         b.worldMap.setProtectedState(state == BaseService.State.Connected)
         updateStatusPill(state)
 
         when (state) {
             BaseService.State.Connected -> {
-                b.btnConnect.setText(R.string.home_disconnect)
+                b.btnConnect.setText(if (isHost) R.string.home_stop_hosting else R.string.home_disconnect)
                 b.btnConnect.isEnabled = true
                 b.btnConnect.backgroundTintList = ColorStateList.valueOf(primaryColor)
                 b.speedRow.isVisible = true
-                b.btnTestPing.isVisible = true
+                b.btnTestPing.isVisible = !isHost
                 b.btnTestPing.setText(R.string.home_test_ping)
-                if (lastFetchedConnectedState != true) {
+                val expectedProxyGeo = !isHost
+                if (lastFetchedConnectedState != expectedProxyGeo) {
                     fetchIpLocation(force = true, delayMs = 700L)
                 }
             }
 
             BaseService.State.Connecting -> {
-                b.btnConnect.setText(R.string.connecting)
+                b.btnConnect.setText(if (isHost) R.string.home_starting_host else R.string.connecting)
                 b.btnConnect.isEnabled = true
                 b.speedRow.isVisible = false
                 b.btnTestPing.isVisible = false
@@ -287,7 +323,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
             }
 
             else -> {
-                b.btnConnect.setText(R.string.connect)
+                b.btnConnect.setText(if (isHost) R.string.home_host else R.string.connect)
                 b.btnConnect.isEnabled = true
                 b.btnConnect.backgroundTintList = ColorStateList.valueOf(primaryColor)
                 b.speedRow.isVisible = false
@@ -304,7 +340,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
     }
 
     private fun fetchIpLocation(force: Boolean, delayMs: Long) {
-        val currentlyConnected = DataStore.serviceState.connected
+        val currentlyConnected = DataStore.serviceState.connected && !isSelectedHost()
         if (!force && lastLocation != null && lastLocation?.connected == currentlyConnected) {
             lastFetchedConnectedState = currentlyConnected
             return
@@ -312,7 +348,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
         geoJob?.cancel()
         geoJob = runOnIoDispatcher {
             if (delayMs > 0L) delay(delayMs)
-            val useProxy = DataStore.serviceState.connected
+            val useProxy = DataStore.serviceState.connected && !isSelectedHost()
             val loc = queryIpLocation(useProxy) ?: return@runOnIoDispatcher
             lastLocation = loc
             lastFetchedConnectedState = useProxy
@@ -466,12 +502,19 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
 
             fun bind(entity: ProxyEntity) {
                 val isSelected = entity.id == DataStore.selectedProxy
+                val isHost = entity.isHostNode()
+                val ctx = itemBinding.root.context
                 itemBinding.locationName.text = entity.displayName()
-                val role = if (entity.isHostNode()) getString(R.string.role_host) else getString(R.string.role_connect)
+                itemBinding.locationIcon.setImageResource(
+                    if (isHost) R.drawable.ic_hardware_router else R.drawable.baseline_public_24
+                )
+                itemBinding.locationIcon.imageTintList = ColorStateList.valueOf(
+                    ctx.getColorAttr(if (isHost) R.attr.colorPrimary else R.attr.primaryOrTextSecondary)
+                )
                 itemBinding.locationSubtitle.text = if (DataStore.alwaysShowAddress) {
-                    "$role • ${entity.displayType()} • ${entity.displayAddress()}"
+                    "${entity.displayType()} • ${entity.displayAddress()}"
                 } else {
-                    "$role • ${entity.displayType()}"
+                    entity.displayType()
                 }
                 itemBinding.locationSelected.isVisible = isSelected
                 if (entity.status == 1 && entity.ping > 0) {
@@ -481,7 +524,6 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                     itemBinding.locationPing.isVisible = false
                 }
 
-                val ctx = itemBinding.root.context
                 if (isSelected) {
                     itemBinding.locationCard.strokeWidth =
                         (ctx.resources.displayMetrics.density * 1.5f).toInt()
@@ -495,6 +537,7 @@ class HomeFragment : ToolbarFragment(R.layout.layout_home), ProfileManager.Liste
                     if (old != entity.id) {
                         DataStore.selectedProxy = entity.id
                         updateSelectedCard()
+                        updateState(DataStore.serviceState)
                         if (locationsExpanded) {
                             setLocationsExpanded(false)
                         } else {

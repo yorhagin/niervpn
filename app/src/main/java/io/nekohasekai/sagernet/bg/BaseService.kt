@@ -383,6 +383,7 @@ class BaseService {
             val box = data.proxy?.takeIf { it.isInitialized() }?.box ?: return
             box.wake()
             DataStore.vpnService?.updateUnderlyingNetwork()
+            if (data.proxy?.profile?.isHostNode() == true) return
 
             val shouldRecover = if (reason == "network_change") {
                 DataStore.networkChangeResetConnections
@@ -451,6 +452,7 @@ class BaseService {
 
         private fun startKeepaliveLoop() {
             data.keepaliveJob?.cancel()
+            if (data.proxy?.profile?.isHostNode() == true) return
             val intervalSec = DataStore.keepaliveInterval
             if (intervalSec <= 0) return
 
