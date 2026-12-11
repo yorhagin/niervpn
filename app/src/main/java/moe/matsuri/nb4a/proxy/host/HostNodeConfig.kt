@@ -304,6 +304,7 @@ object HostNodeConfig {
         })
 
         val route = JSONObject().apply {
+            put("auto_detect_interface", true)
             put("default_domain_resolver", "dns-local")
             put("final", "direct")
         }
@@ -397,6 +398,7 @@ object HostNodeConfig {
             })
         }
         root.put("route", JSONObject().apply {
+            put("auto_detect_interface", true)
             put("rules", routeRules)
             put("default_domain_resolver", "dns-local")
             put("final", "proxy")
@@ -532,6 +534,45 @@ object HostNodeConfig {
             name = profileName
             config = configJson
         }
+    }
+
+    fun ensureTailscaleClientRuntimeFields(rawJson: String, mixedPort: Int): String {
+        return runCatching {
+            val root = JSONObject(rawJson)
+            val endpoints = root.optJSONArray("endpoints") ?: return rawJson
+            var hasTailscale = false
+            for (i in 0 until endpoints.length()) {
+                if (endpoints.optJSONObject(i)?.optString("type") == PROTO_TAILSCALE) {
+                    hasTailscale = true
+                    break
+                }
+            }
+            if (!hasTailscale) return rawJson
+
+            val route = root.optJSONObject("route") ?: JSONObject().also {
+                root.put("route", it)
+            }
+            if (!route.has("auto_detect_interface")) {
+                route.put("auto_detect_interface", true)
+            }
+            if (!route.has("default_domain_resolver")) {
+                route.put("default_domain_resolver", "dns-local")
+            }
+
+            if (mixedPort in 1..65535) {
+                val inbounds = root.optJSONArray("inbounds")
+                if (inbounds != null) {
+                    for (i in 0 until inbounds.length()) {
+                        val ib = inbounds.optJSONObject(i) ?: continue
+                        if (ib.optString("tag") == "mixed-in" || ib.optString("type") == "mixed") {
+                            ib.put("listen_port", mixedPort)
+                        }
+                    }
+                }
+            }
+
+            root.toString(2)
+        }.getOrDefault(rawJson)
     }
 
     private fun buildProxyLink(

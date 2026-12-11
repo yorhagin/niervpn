@@ -71,7 +71,7 @@ fun buildConfig(
                 HostNodeConfig.parseSpec(bean)?.let { HostNodeConfig.buildSingBoxConfig(it) }
                     ?: bean.config
             } else {
-                bean.config
+                HostNodeConfig.ensureTailscaleClientRuntimeFields(bean.config, DataStore.mixedPort)
             }
             return ConfigBuildResult(
                 effectiveConfig,
