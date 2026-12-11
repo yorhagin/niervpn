@@ -20,6 +20,7 @@ object HostNodeConfig {
     const val PROTO_SOCKS = "socks"
     const val PROTO_HTTP = "http"
     const val PROTO_DIRECT = "direct"
+    const val TAILSCALE_PROXY_PORT = 10809
 
     data class HostNodeSpec(
         val protocol: String = PROTO_TAILSCALE,
@@ -195,6 +196,15 @@ object HostNodeConfig {
                     put("accept_routes", true)
                 }
                 root.put("endpoints", JSONArray().put(endpoint))
+
+                val proxyInbound = JSONObject().apply {
+                    put("type", "mixed")
+                    put("tag", "ts-proxy-in")
+                    put("listen", "127.0.0.1")
+                    put("listen_port", TAILSCALE_PROXY_PORT)
+                    put("sniff", true)
+                }
+                root.put("inbounds", JSONArray().put(proxyInbound))
             }
 
             PROTO_RELAY -> {
@@ -350,7 +360,7 @@ object HostNodeConfig {
 
         val endpoint = JSONObject().apply {
             put("type", "tailscale")
-            put("tag", "proxy")
+            put("tag", "ts-mesh")
             put("state_directory", "tailscale_client_$safeState")
             if (controlUrl.isNotBlank()) {
                 put("control_url", controlUrl.trim())
@@ -359,16 +369,25 @@ object HostNodeConfig {
                 put("auth_key", authKey.trim())
             }
             put("hostname", clientHost)
-            put("exit_node", cleanExit)
-            put("exit_node_allow_lan_access", true)
             put("accept_routes", true)
         }
         root.put("endpoints", JSONArray().put(endpoint))
 
-        root.put("outbounds", JSONArray().put(JSONObject().apply {
-            put("type", "direct")
-            put("tag", "direct")
-        }))
+        val outbounds = JSONArray().apply {
+            put(JSONObject().apply {
+                put("type", "socks")
+                put("tag", "proxy")
+                put("server", cleanExit)
+                put("server_port", TAILSCALE_PROXY_PORT)
+                put("version", "5")
+                put("detour", "ts-mesh")
+            })
+            put(JSONObject().apply {
+                put("type", "direct")
+                put("tag", "direct")
+            })
+        }
+        root.put("outbounds", outbounds)
 
         val dnsServers = JSONArray().apply {
             put(JSONObject().apply {
@@ -540,14 +559,52 @@ object HostNodeConfig {
         return runCatching {
             val root = JSONObject(rawJson)
             val endpoints = root.optJSONArray("endpoints") ?: return rawJson
-            var hasTailscale = false
+            var tsEndpoint: JSONObject? = null
             for (i in 0 until endpoints.length()) {
-                if (endpoints.optJSONObject(i)?.optString("type") == PROTO_TAILSCALE) {
-                    hasTailscale = true
+                val ep = endpoints.optJSONObject(i)
+                if (ep?.optString("type") == PROTO_TAILSCALE) {
+                    tsEndpoint = ep
                     break
                 }
             }
-            if (!hasTailscale) return rawJson
+            if (tsEndpoint == null) return rawJson
+
+            // Migrate legacy L3 exit_node peer configs to SOCKS5-over-Tailscale mesh (works without root on Android)
+            val legacyExitNode = tsEndpoint.optString("exit_node", "").trim()
+            if (legacyExitNode.isNotBlank() && !tsEndpoint.optBoolean("advertise_exit_node", false)) {
+                tsEndpoint.put("tag", "ts-mesh")
+                tsEndpoint.remove("exit_node")
+                tsEndpoint.remove("exit_node_allow_lan_access")
+
+                val existingOutbounds = root.optJSONArray("outbounds")
+                var hasDetouredSocks = false
+                if (existingOutbounds != null) {
+                    for (i in 0 until existingOutbounds.length()) {
+                        val ob = existingOutbounds.optJSONObject(i) ?: continue
+                        if (ob.optString("type") == "socks" && ob.optString("detour") == "ts-mesh") {
+                            hasDetouredSocks = true
+                            break
+                        }
+                    }
+                }
+                if (!hasDetouredSocks) {
+                    val outbounds = JSONArray().apply {
+                        put(JSONObject().apply {
+                            put("type", "socks")
+                            put("tag", "proxy")
+                            put("server", legacyExitNode)
+                            put("server_port", TAILSCALE_PROXY_PORT)
+                            put("version", "5")
+                            put("detour", "ts-mesh")
+                        })
+                        put(JSONObject().apply {
+                            put("type", "direct")
+                            put("tag", "direct")
+                        })
+                    }
+                    root.put("outbounds", outbounds)
+                }
+            }
 
             val route = root.optJSONObject("route") ?: JSONObject().also {
                 root.put("route", it)

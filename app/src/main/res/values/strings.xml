@@ -633,7 +633,7 @@
     <string name="host_ts_auth_key">Tailscale / Headscale Auth Key</string>
     <string name="host_ts_control_url">Control URL (optional — blank for Tailscale)</string>
     <string name="host_ts_ephemeral">Ephemeral node (remove on stop)</string>
-    <string name="host_ts_hint">Works across countries through Wi-Fi NAT and 4G/5G CGNAT. Approve this Exit Node once in your Tailscale/Headscale admin panel, then share the client config.</string>
+    <string name="host_ts_hint">Works across countries through Wi-Fi NAT and 4G/5G CGNAT. Peers connect via Tailscale mesh directly to this device\'s Tailscale 100.x.y.z IP or hostname.</string>
     <string name="host_relay_server">VPS Relay Server (IP or domain)</string>
     <string name="host_relay_control_port">Control Port</string>
     <string name="host_relay_client_port">Public Client Port</string>
